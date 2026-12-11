@@ -1,0 +1,2234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>日程表-十分刻度</title>
+    <!-- SDK：用绝对地址，这样从云函数页面、本地文件、任何域名打开都能加载 -->
+    <script src="https://dnikiddyjaehcqoklzaa.supabase.co/storage/v1/object/public/site/supabase.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: system-ui, sans-serif; }
+        :root {
+            --bg-main: #1c1c1e; --bg-panel: #2c2c2e; --bg-input: #3a3a3c;
+            --text-primary: #ffffff; --text-secondary: #aaaaaa; --text-tick: #cccccc;
+            --border-normal: #48484a; --border-light: #555555;
+            --tick-major: #dddddd; --tick-minor: #666666;
+            --now-line-color: #ffcc00; --today-border: #ff3b30;
+            --today-active-blue: #007aff; --timeline-height: 2160px;
+            --modal-overlay: rgba(0, 0, 0, 0.75);
+        }
+        body.light-mode {
+            --bg-main: #f7f8fa; --bg-panel: #ffffff; --bg-input: #e9ebf0;
+            --text-primary: #1d1d1f; --text-secondary: #666666; --text-tick: #444444;
+            --border-normal: #d0d2d6; --border-light: #bbbbbb;
+            --tick-major: #333333; --tick-minor: #aaaaaa;
+            --now-line-color: #e6b800; --modal-overlay: rgba(0, 0, 0, 0.4);
+        }
+        body { background-color: var(--bg-main); color: var(--text-primary); padding-bottom: 100px; transition: background 0.3s, color 0.3s; }
+        
+        /* ===== 登录界面 ===== */
+        #authScreen { position: fixed; inset: 0; background: var(--bg-main); z-index: 10000; display: flex; align-items: center; justify-content: center; }
+        .auth-box { background: var(--bg-panel); padding: 30px; border-radius: 12px; width: 90%; max-width: 360px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); text-align: center; }
+        .auth-box h2 { margin-bottom: 20px; font-size: 22px; color: var(--text-primary); }
+        .auth-input { width: 100%; padding: 12px; margin-bottom: 15px; border-radius: 8px; border: 1px solid var(--border-normal); background: var(--bg-input); color: var(--text-primary); font-size: 15px; outline: none; }
+        .auth-btn { width: 100%; padding: 12px; border-radius: 8px; border: none; background: #007aff; color: white; font-size: 16px; font-weight: bold; cursor: pointer; transition: opacity 0.2s; margin-bottom: 12px; }
+        .auth-btn:hover { opacity: 0.85; }
+        .auth-error { color: #ff3b30; font-size: 13px; margin-bottom: 10px; display: none; }
+
+        /* ===== 顶栏 ===== */
+        .top-op-bar { background: var(--bg-panel); padding: 10px 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
+        .op-btn { padding: 6px 11px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; transition: opacity 0.2s; }
+        .op-btn:hover { opacity: 0.85; }
+        #themeToggleBtn { background: #af52de; color: #fff; }
+        #backTodayBtn { background: #fff; color: #000; font-weight: 500; }
+        #exportBtn { background: #34c759; color: #000; }
+        #importBtn { background: #007aff; color: #fff; }
+        #saveBtn { background: #ff9500; color: #000; }
+        #clearAllBtn { background: #ff3b30; color: #fff; }
+        #overviewBtn { background: #5856d6; color: #fff; }
+        #fileInput { display: none; }
+        #feedbackBtn { background: #34c759; color: #000; }
+        #smartParseBtn { padding: 8px 14px; background: #5856d6; color: #fff; border: none; border-radius: 7px; cursor: pointer; font-size: 14px; }
+        #restoreBtn { background: #ffcc00; color: #000; font-weight: bold; }
+        
+        /* 账号与退出容器 */
+        .user-info-wrap { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+        #currentUserEmail { font-size: 13px; opacity: 0.8; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: none; }
+        #logoutBtn { background: #ff3b30; color: #fff; display: none; }
+
+        /* 普通用户日历容器 */
+        #calendarApp { display: none; }
+
+        /* ===== 管理员独立界面 ===== */
+        #adminPanel { display: none; padding: 20px 15px; max-width: 850px; margin: 0 auto; }
+        .admin-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid var(--border-normal); padding-bottom: 10px; }
+        .admin-title { font-size: 22px; font-weight: bold; color: #ffcc00; }
+        .feedback-card { background: var(--bg-panel); padding: 15px; border-radius: 10px; margin-bottom: 15px; border-left: 4px solid #34c759; }
+        .feedback-meta { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; display: flex; justify-content: space-between; }
+        .feedback-content { font-size: 15px; white-space: pre-wrap; word-break: break-word; }
+
+        /* 搜索行 */
+        .search-row { background: var(--bg-panel); padding: 6px 15px 12px 15px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border-normal); }
+        .search-row input[type="text"] { flex: 1; min-width: 160px; padding: 6px 12px; border: 1px solid var(--border-normal); border-radius: 6px; background: var(--bg-input); color: var(--text-primary); font-size: 14px; }
+        .search-row input[type="text"]::placeholder { color: var(--text-secondary); opacity: 0.7; }
+        .search-row .op-btn { flex-shrink: 0; }
+        #searchBtn { background: #007aff; color: #fff; }
+        #clearSearchBtn { background: #666; color: #fff; }
+
+        .year-month-box { background: var(--bg-panel); padding: 8px 15px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border-normal); }
+        .ym-label { font-size: 13px; opacity: 0.7; }
+        .ym-select { padding: 4px 6px; font-size: 13px; background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-normal); border-radius: 4px; }
+        #jumpYMConfirm { background: #007aff; color: #fff; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; }
+        
+        .date-header { padding: 8px 10px; background: var(--bg-panel); border-top: 1px solid var(--border-normal); }
+        .month-label { font-size: 12px; opacity: 0.65; margin-bottom: 3px; padding-left: 4px; }
+        .date-wrap { display: flex; gap: 8px; overflow-x: auto; padding: 5px 0; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+        .date-wrap::-webkit-scrollbar { height: 4px; }
+        .date-item { min-width: 70px; padding: 6px 4px; text-align: center; border-radius: 7px; cursor: pointer; flex-shrink: 0; border: 1px solid var(--border-normal); background: var(--bg-panel); position: relative; }
+        .date-item.active { background-color: #007aff; color: white; border-color: #007aff; }
+        .date-item.today-mark { border: 3px solid var(--today-border) !important; }
+        .date-item.today-mark.active { background: var(--today-active-blue) !important; color: #fff !important; }
+        .date-item.today-mark.active .day-text, .date-item.today-mark.active .num-text { color: #ffffff !important; }
+        .date-item.has-dot::after { content: ''; display: block; width: 6px; height: 6px; border-radius: 50%; background: #ffcc00; margin: 2px auto 0; box-shadow: 0 0 4px rgba(255, 204, 0, 0.6); }
+        .day-text { font-size: 13px; opacity: 0.8; }
+        .num-text { font-size: 16px; font-weight: bold; }
+
+        .add-box { max-width: 850px; margin: 18px auto; padding: 0 15px; display: flex; flex-direction: column; gap: 8px; }
+        .add-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+        .time-input { width: 100px; padding: 8px 5px; border: 1px solid var(--border-normal); border-radius: 7px; font-size: 14px; background: var(--bg-input); color: var(--text-primary); transition: opacity 0.2s; }
+        #taskInput { flex: 1; min-width: 200px; min-height: 70px; padding: 8px 12px; border: 1px solid var(--border-normal); border-radius: 7px; font-size: 14px; background: var(--bg-input); color: var(--text-primary); white-space: pre-wrap; }
+        #addBtn { padding: 8px 16px; background: #007aff; color: white; border: none; border-radius: 7px; cursor: pointer; font-size: 14px; }
+        .repeat-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; width: 100%; }
+        .repeat-row label { font-size: 13px; opacity: 0.8; }
+        .repeat-row input[type="date"] { width: auto; flex: 0 0 auto; padding: 6px 8px; border: 1px solid var(--border-normal); border-radius: 7px; background: var(--bg-input); color: var(--text-primary); font-size: 14px; }
+
+        .quad-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .quad-check { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--border-normal); background: var(--bg-input); font-size: 13px; cursor: pointer; user-select: none; line-height: 1.2; transition: background 0.15s, border-color 0.15s, box-shadow 0.15s; }
+        .quad-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: #34c759; cursor: pointer; margin: 0; flex-shrink: 0; }
+        .quad-check.on { background: rgba(52, 199, 89, 0.18); border-color: #34c759; box-shadow: 0 0 0 1px rgba(52, 199, 89, 0.35); }
+        .quad-tip { font-size: 11.5px; opacity: 0.55; line-height: 1.4; }
+
+        .todo-panel { max-width: 850px; margin: 0 auto 10px; padding: 0 15px; display: none; }
+        .todo-panel-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; opacity: 0.72; margin-bottom: 6px; padding: 0 3px; letter-spacing: 0.3px; }
+        .todo-panel-title { font-weight: 600; }
+        .todo-list { display: flex; flex-direction: column; gap: 6px; }
+        .todo-item { display: flex; align-items: center; gap: 9px; padding: 8px 11px; border-radius: 7px; background: var(--bg-panel); border-left: 3px solid #34c759; cursor: pointer; font-size: 14px; line-height: 1.25; transition: box-shadow 0.15s, opacity 0.2s; }
+        .todo-item:hover { box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.4); }
+        .todo-item.done { opacity: 0.42; background: var(--bg-input); }
+        .todo-item.done .todo-text { text-decoration: line-through; color: var(--text-secondary); }
+        .todo-check { width: 19px; height: 19px; min-width: 19px; border-radius: 50%; border: 2px solid var(--border-light); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; line-height: 1; color: #34c759; transition: background 0.15s, border-color 0.15s; }
+        .todo-item.done .todo-check { background: #34c759; border-color: #34c759; color: #fff; }
+        .todo-text { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .todo-due { flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; background: rgba(255, 149, 0, 0.18); color: #ff9500; line-height: 1.4; white-space: nowrap; letter-spacing: 0.2px; }
+        .todo-due.urgent { background: rgba(255, 59, 48, 0.22); color: #ff3b30; }
+        body.light-mode .todo-due { background: rgba(255, 149, 0, 0.15); color: #cc7000; }
+        body.light-mode .todo-due.urgent { background: rgba(255, 59, 48, 0.12); color: #d70015; }
+
+        .color-picker { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-top: 4px; }
+        .color-swatch { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; transition: transform 0.12s, box-shadow 0.15s, border-color 0.15s; box-sizing: border-box; flex-shrink: 0; }
+        .color-swatch:hover { transform: scale(1.1); }
+        .color-swatch.selected { border-color: #ffffff; box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.85); }
+        body.light-mode .color-swatch.selected { border-color: #1d1d1f; box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.7); }
+        .color-swatch.auto-swatch { width: auto; height: 28px; padding: 0 12px; border-radius: 14px; background: var(--bg-input); color: var(--text-primary); font-size: 12px; border: 1px solid var(--border-normal); letter-spacing: 0.2px; }
+        .color-swatch.auto-swatch.selected { border-color: #007aff; box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.5); background: rgba(0, 122, 255, 0.16); color: #007aff; }
+        .color-hint { font-size: 11px; opacity: 0.55; margin-top: 6px; line-height: 1.4; }
+
+        .todo-modal-content { font-size: 15px; line-height: 1.45; padding: 11px 13px; background: var(--bg-input); border-radius: 7px; white-space: pre-wrap; word-break: break-word; margin-bottom: 10px; }
+        .todo-modal-meta { font-size: 12.5px; opacity: 0.72; line-height: 1.75; margin-bottom: 4px; }
+        .todo-modal-meta .due-strong { color: #ff9500; font-weight: 600; }
+        .todo-modal-meta .overdue-tag { color: #ff3b30; font-weight: 600; }
+
+        .main-timeline { max-width: 850px; margin: 0 auto; padding: 0 15px; display: grid; grid-template-columns: 85px 1fr; gap: 8px; }
+        .time-left-axis { position: relative; height: var(--timeline-height); border-right: 1px solid var(--border-normal); overflow: visible; }
+        .tick-mark { position: absolute; right: 0; width: 6px; height: 1px; background: var(--tick-minor); pointer-events: none; }
+        .tick-mark.major { background: var(--tick-major); height: 2px; width: 10px; }
+        .tick-label { position: absolute; left: 20px; right: auto; font-size: 12px; font-weight: 500; color: var(--text-tick); transform: translateY(-50%); pointer-events: none; white-space: nowrap; letter-spacing: 0.3px; }
+        .task-right-wrap { position: relative; height: var(--timeline-height); border-left: 1px solid var(--border-normal); overflow: visible !important; }
+        #taskList { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        .now-line { position: absolute; left: 0; width: 100%; height: 2px; background: var(--now-line-color); z-index: 9; pointer-events: none; display: none; box-shadow: 0 0 6px rgba(255, 204, 0, 0.8); overflow: visible !important; }
+        .now-line::after { content: "当前时间"; position: absolute; right: 10px; left: auto; top: -10px; background: rgba(28, 28, 30, 0.85); color: #ffcc00; padding: 2px 10px; border-radius: 4px; font-size: 12px; font-weight: bold; white-space: nowrap; z-index: 10; border: 1px solid rgba(255, 204, 0, 0.3); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); pointer-events: none; }
+        body.light-mode .now-line::after { background: rgba(255, 255, 255, 0.9); color: #e6b800; border-color: rgba(230, 184, 0, 0.5); }
+
+        .task-item { position: absolute; left: 0; width: calc(100% - 10px); background: var(--bg-panel); border-left: 3px solid; padding: 2px 6px; border-radius: 0 5px 5px 0; overflow: hidden; z-index: 8; cursor: pointer; transition: box-shadow 0.15s; }
+        .task-item:hover { box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.5); }
+        .task-item.overtime { opacity: 0.4; }
+        .task-title { line-height: 1.15; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .task-time { line-height: 1.15; opacity: 0.7; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
+        .task-sub { line-height: 1.15; opacity: 0.85; color: var(--text-secondary); word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; margin-top: 3px; }
+        .task-info { line-height: 1.15; opacity: 0.75; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+        .empty-tip { text-align: center; line-height: var(--timeline-height); opacity: 0.5; color: var(--text-secondary); }
+
+        .modal-wrap { position: fixed; inset: 0; background: var(--modal-overlay); display: none; align-items: center; justify-content: center; z-index: 999; }
+        .modal-box { background: var(--bg-panel); padding: 20px; border-radius: 10px; width: 92%; max-width: 500px; max-height: 90vh; overflow-y: auto; }
+        .modal-row { margin-bottom: 12px; }
+        .modal-row label { display: block; margin-bottom: 4px; font-size: 13px; }
+        .modal-input, .modal-textarea { width: 100%; padding: 7px; background: var(--bg-input); border: 1px solid var(--border-normal); color: var(--text-primary); border-radius: 6px; }
+        .modal-textarea { min-height: 120px; font-family: monospace; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
+        .modal-btns { display: flex; gap: 10px; justify-content: flex-end; margin-top: 15px; align-items: center; }
+        .modal-btns.with-delete { justify-content: flex-start; }
+        .modal-btns-spacer { flex: 1; }
+        .modal-save { background: #007aff; color: white; border: none; padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+        .modal-cancel { background: #666; color: white; border: none; padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+        .modal-delete { background: #ff3b30; color: #fff; border: none; padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+        .modal-divider { border-top: 1px solid var(--border-normal); margin: 16px 0 14px 0; }
+        
+        .move-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .move-date { flex: 1; min-width: 130px; }
+        .modal-move, .modal-copy { padding: 7px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; flex-shrink: 0; }
+        .modal-move { background: #5856d6; color: #fff; }
+        .modal-copy { background: #34c759; color: #000; }
+        .move-tip { font-size: 11.5px; opacity: 0.6; margin-top: 6px; line-height: 1.4; }
+
+        .copy-target-wrap { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border-normal); }
+        .copy-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+        .copy-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-input); color: var(--text-primary); border-radius: 12px; padding: 3px 6px 3px 10px; font-size: 12px; line-height: 1.4; }
+        .copy-chip .chip-x { cursor: pointer; opacity: 0.6; font-size: 14px; line-height: 1; padding: 0 3px; }
+        .copy-chip .chip-x:hover { opacity: 1; }
+        .modal-add-copy { padding: 7px 12px; border: none; border-radius: 6px; background: #007aff; color: #fff; cursor: pointer; font-size: 13px; flex-shrink: 0; }
+        .modal-clear-copy { padding: 7px 12px; border: none; border-radius: 6px; background: #666; color: #fff; cursor: pointer; font-size: 13px; flex-shrink: 0; }
+
+        .overview-modal .modal-box { max-width: 640px; width: 95%; max-height: 82vh; overflow-y: auto; }
+        .overview-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border-normal); gap: 8px; }
+        .overview-header .ov-title { font-size: 18px; font-weight: 600; white-space: nowrap; }
+        .overview-header .ov-stats { font-size: 13px; opacity: 0.7; flex: 1; text-align: center; }
+        .ov-tools { display: flex; align-items: center; gap: 6px; }
+        .ov-purge { padding: 5px 10px; border: none; border-radius: 6px; background: #8e8e93; color: #fff; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+        .ov-purge:hover { opacity: 0.85; }
+        .ov-list { display: flex; flex-direction: column; gap: 4px; }
+        .ov-year, .ov-month { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 6px; background: var(--bg-input); cursor: pointer; transition: background 0.15s; font-size: 15px; }
+        .ov-year:hover, .ov-month:hover { background: var(--border-normal); }
+        .ov-year .ov-name { font-weight: 600; }
+        .ov-month { margin-left: 14px; font-size: 14px; background: var(--bg-panel); border: 1px solid var(--border-normal); }
+        .ov-meta { font-size: 12.5px; opacity: 0.7; display: flex; align-items: center; gap: 6px; }
+        .ov-caret { font-size: 11px; opacity: 0.65; width: 12px; text-align: center; }
+        .ov-day { display: grid; grid-template-columns: 96px 1fr 58px; align-items: center; gap: 8px; padding: 7px 12px 7px 34px; border-radius: 6px; cursor: pointer; font-size: 13.5px; transition: background 0.15s; }
+        .ov-day:hover { background: var(--bg-input); }
+        .ov-day .ov-date { font-weight: 600; }
+        .ov-day .ov-weekday { opacity: 0.55; font-size: 12.5px; }
+        .ov-count { justify-self: end; background: var(--today-active-blue); color: #fff; padding: 0 9px; border-radius: 11px; font-size: 12.5px; font-weight: bold; line-height: 22px; min-width: 22px; text-align: center; }
+        .ov-empty { text-align: center; padding: 30px 0; opacity: 0.5; }
+        .fb-del { background: #ff3b30; color: #fff; border: none; border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+        .feedback-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+        .ov-empty { text-align: center; padding: 30px 0; opacity: 0.5; }
+
+        .search-result-item { padding: 10px 12px; border-bottom: 1px solid var(--border-normal); cursor: pointer; transition: background 0.15s; border-radius: 4px; }
+        .search-result-item:hover { background: var(--bg-input); }
+        .search-result-item .sr-date { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+        .search-result-item .sr-time { font-size: 12px; color: var(--text-secondary); margin-left: 10px; }
+        .search-result-item .sr-content { font-size: 14px; margin-top: 4px; opacity: 0.85; white-space: pre-wrap; word-break: break-word; }
+        .search-empty { text-align: center; padding: 30px 0; opacity: 0.5; }
+        .modal-close { background: transparent; border: none; color: var(--text-primary); font-size: 22px; cursor: pointer; padding: 0 6px; opacity: 0.6; transition: opacity 0.2s; }
+        .modal-close:hover { opacity: 1; }
+
+        @media (max-width:600px) {
+            .main-timeline { grid-template-columns: 60px 1fr; gap: 4px; padding: 0 6px; }
+            .tick-label { font-size: 10px; left: 8px; }
+            .task-item { padding: 2px 5px; }
+            .add-row { flex-direction: column; align-items: stretch; }
+            .repeat-row { flex-direction: column; align-items: stretch; }
+            .repeat-row input[type="date"] { width: 100%; }
+            .time-input { width: 100%; }
+            .now-line::after { right: 6px; font-size: 10px; padding: 2px 8px; top: -8px; }
+            .top-op-bar { padding: 8px 10px; gap: 6px; }
+            .search-row { padding: 6px 10px 10px 10px; }
+            .ov-row { grid-template-columns: 60px 40px 1fr 30px; padding: 6px 8px; font-size: 13px; }
+            .ov-row .ov-date { font-size: 13px; }
+            .overview-modal .modal-box { padding: 12px; }
+            .todo-panel { padding: 0 10px; }
+            .todo-due { font-size: 10px; padding: 1px 5px; }
+            #currentUserEmail { max-width: 100px; font-size: 12px; }
+            #feedbackBtn { padding: 6px 8px; }
+        }
+        @media (max-width:400px) {
+            .ov-row { grid-template-columns: 50px 30px 1fr 28px; padding: 4px 6px; font-size: 12px; }
+            #currentUserEmail { max-width: 80px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- 登录界面 -->
+    <div id="authScreen">
+        <div class="auth-box">
+            <h2 id="authTitle">登录账号</h2>
+            <div class="auth-error" id="authError"></div>
+            <input type="email" class="auth-input" id="authEmail" placeholder="请输入邮箱">
+            <input type="password" class="auth-input" id="authPassword" placeholder="请输入密码">
+            <button type="button" class="auth-btn" id="authSubmitBtn">登 录</button>
+        </div>
+    </div>
+
+    <!-- 顶栏 -->
+    <div class="top-op-bar">
+        <!-- 普通用户专属按钮 -->
+        <button class="op-btn" id="themeToggleBtn">切换浅色/深色</button>
+        <button class="op-btn" id="backTodayBtn">回到今天</button>
+        <button class="op-btn" id="overviewBtn">全览视图</button>
+        <button class="op-btn" id="exportBtn">导出全部日程</button>
+        <button class="op-btn" id="importBtn">导入日程文件</button>
+        <button class="op-btn" id="saveBtn">保存全部日程</button>
+        <button class="op-btn" id="restoreBtn">恢复备份</button>
+        <button class="op-btn" id="clearAllBtn">清空所有日程</button>
+        <button class="op-btn" id="feedbackBtn">反馈</button>
+        <input type="file" accept=".json" id="fileInput">
+        
+        <!-- 共享容器 -->
+        <div class="user-info-wrap">
+            <span id="currentUserEmail"></span>
+            <button class="op-btn" id="logoutBtn">退出登录</button>
+        </div>
+    </div>
+
+    <!-- ================= 普通用户日历 ================= -->
+    <div id="calendarApp">
+        <div class="search-row">
+            <input type="text" id="searchInput" placeholder="请输入关键词搜索日程">
+            <button class="op-btn" id="searchBtn">搜索</button>
+            <button class="op-btn" id="clearSearchBtn">清除</button>
+        </div>
+
+        <div class="year-month-box">
+            <span class="ym-label">跳转年月：</span>
+            <select class="ym-select" id="yearSel"></select>
+            <select class="ym-select" id="monthSel"></select>
+            <button id="jumpYMConfirm">确认跳转</button>
+        </div>
+
+        <div class="date-header">
+            <div class="month-label" id="monthShow"></div>
+            <div class="date-wrap" id="dateScroll"></div>
+        </div>
+
+        <div class="add-box">
+            <div class="add-row">
+                <input type="time" class="time-input" id="startTime" placeholder="开始">
+                <input type="time" class="time-input" id="endTime" placeholder="结束">
+                <textarea id="taskInput" placeholder="请输入命令，例如：明天下午三点开会；把周五的会议改到四点；删除昨天的实验课"></textarea>
+                <button id="addBtn">添加日程</button>
+                <button id="smartParseBtn" title="执行输入框里的自然语言命令">执行</button>
+            </div>
+            <div class="repeat-row">
+                <label for="repeatUntil" id="repeatLabel">重复截止日期（留空只添加一天）</label>
+                <input type="date" id="repeatUntil">
+            </div>
+            <div class="quad-row">
+                <label class="quad-check" id="quadCheck">
+                    <input type="checkbox" id="quadImportantNotUrgent">
+                    <span>重要不紧急</span>
+                </label>
+                <span class="quad-tip" id="quadTip">勾选后无需填写时间，可在小框中标记完成。</span>
+            </div>
+        </div>
+
+        <div class="todo-panel" id="todoPanel">
+            <div class="todo-panel-head">
+                <span class="todo-panel-title">重要不紧急 · 每日待办</span>
+                <span class="todo-panel-count" id="todoPanelCount"></span>
+            </div>
+            <div class="todo-list" id="todoList"></div>
+        </div>
+
+        <div class="main-timeline">
+            <div class="time-left-axis" id="hourAxis"></div>
+            <div class="task-right-wrap" id="wrapBox">
+                <div class="now-line" id="nowLine"></div>
+                <div id="taskList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 超级管理员专属（反馈信箱） ================= -->
+    <div id="adminPanel">
+        <div class="admin-header">
+            <div class="admin-title">超级管理员收件箱</div>
+            <div style="font-size: 13px; opacity: 0.7;" id="adminStats"></div>
+        </div>
+        <div id="adminFeedbackList">
+            <div style="text-align:center; padding: 30px; opacity: 0.5;">加载中...</div>
+        </div>
+    </div>
+
+    <!-- 各种弹窗 -->
+    <div class="modal-wrap" id="editModal">
+        <div class="modal-box">
+            <div class="modal-row"><label>开始时间</label><input type="time" class="modal-input" id="editStart"></div>
+            <div class="modal-row"><label>结束时间</label><input type="time" class="modal-input" id="editEnd"></div>
+            <div class="modal-row"><label>日程内容</label><textarea class="modal-textarea" id="editContent" rows="4"></textarea></div>
+            <div class="modal-row">
+                <label>左侧颜色条</label>
+                <div class="color-picker" id="editColorPicker"></div>
+                <div class="color-hint">请选择颜色：自动会随时间变色，固定颜色不会随时间变化，但过去和已结束的日程仍显示为灰色。</div>
+            </div>
+            <div class="modal-divider"></div>
+            <div class="modal-row">
+                <label>迁移到其他日期（单个）</label>
+                <div class="move-row">
+                    <input type="date" class="modal-input move-date" id="moveDate">
+                    <button class="modal-move" id="moveBtn">迁移</button>
+                </div>
+            </div>
+            <div class="modal-row">
+                <label>复制到其他日期（可多个）</label>
+                <div class="copy-target-wrap">
+                    <div class="move-row">
+                        <input type="date" class="modal-input move-date" id="copyDateInput">
+                        <button class="modal-add-copy" id="copyAddBtn">+ 添加</button>
+                    </div>
+                    <div class="copy-chips" id="copyChips"></div>
+                    <div class="move-row">
+                        <button class="modal-copy" id="copyBtn">复制到以上全部日期</button>
+                        <button class="modal-clear-copy" id="copyClearBtn">清空</button>
+                    </div>
+                </div>
+                <p class="move-tip">迁移会把日程从当前日期移到目标日期；复制会保留当前日期，可复制到多个日期。</p>
+            </div>
+            <div class="modal-btns with-delete">
+                <button class="modal-delete" id="modalDelete">删除</button>
+                <button class="modal-cancel" id="toTodoBtn" style="background:#5856d6;">转为待办</button>
+                <span class="modal-btns-spacer"></span>
+                <button class="modal-cancel" id="modalCancel">取消</button>
+                <button class="modal-save" id="modalSave">保存修改</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-wrap" id="todoModal">
+        <div class="modal-box" style="max-width:420px;">
+            <h2 style="font-size:17px;margin-bottom:10px;">待办详情</h2>
+            <div class="todo-modal-content" id="todoModalContent"></div>
+            <div class="todo-modal-meta" id="todoModalMeta"></div>
+            <div class="modal-btns" style="flex-wrap:wrap;gap:8px;">
+                <button class="modal-save" id="todoDoneAllBtn">完成所有</button>
+                <button class="modal-save" id="todoToggleDone">标记完成</button>
+                <button class="modal-cancel" id="todoEditBtn" style="background:#5856d6;">编辑</button>
+                <button class="modal-cancel" id="toTaskBtn" style="background:#5856d6;">转为日程</button>
+                <button class="modal-delete" id="todoDeleteBtn">删除</button>
+                <button class="modal-cancel" id="todoCloseBtn">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-wrap" id="todoEditModal">
+        <div class="modal-box" style="max-width:420px;">
+            <h2 style="font-size:17px;margin-bottom:12px;">编辑待办</h2>
+            <div class="modal-row"><label>待办内容</label><textarea class="modal-textarea" id="todoEditContent" rows="4" style="min-height:100px;"></textarea></div>
+            <div class="modal-row"><label>开始日期</label><input type="date" class="modal-input" id="todoEditStart"></div>
+            <div class="modal-row"><label>截止日期</label><input type="date" class="modal-input" id="todoEditEnd"></div>
+            <div class="modal-btns">
+                <button class="modal-cancel" id="todoEditCancel">取消</button>
+                <button class="modal-save" id="todoEditSave">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-wrap" id="searchResultModal">
+        <div class="modal-box">
+            <h2>搜索结果 <button class="modal-close" id="closeSearchModal">&times;</button></h2>
+            <div id="searchResultList"></div>
+        </div>
+    </div>
+
+    <div class="modal-wrap overview-modal" id="overviewModal">
+        <div class="modal-box">
+            <div class="overview-header">
+                <span class="ov-title">日程全览</span>
+                <span class="ov-stats" id="ovStats">加载中...</span>
+                <div class="ov-tools">
+                    <button class="ov-purge" id="purgeOldBtn">清理一年前</button>
+                    <button class="modal-close" id="closeOverviewModal">&times;</button>
+                </div>
+            </div>
+            <div class="ov-list" id="ovList"></div>
+        </div>
+    </div>
+
+    <!-- 提交反馈弹窗（普通用户用） -->
+    <div class="modal-wrap" id="feedbackModal">
+        <div class="modal-box" style="max-width:400px;">
+            <h2>提交反馈 <button class="modal-close" id="closeFeedbackModal">&times;</button></h2>
+            <p style="margin-bottom:10px;font-size:13px;opacity:0.7;">请输入遇到的问题或建议，提交后将发送给管理员。</p>
+            <textarea class="modal-textarea" id="feedbackContent" placeholder="请输入遇到的问题或建议" style="min-height:120px;"></textarea>
+            <div class="modal-btns">
+                <button class="modal-cancel" id="feedbackCancel">取消</button>
+                <button class="modal-save" id="feedbackSubmit">提交</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 恢复备份弹窗 -->
+    <div class="modal-wrap" id="restoreModal">
+        <div class="modal-box" style="max-width:500px;">
+            <h2>本地时光机 <button class="modal-close" id="closeRestoreModal">&times;</button></h2>
+            <p style="margin-bottom:10px;font-size:13px;opacity:0.7;">请选择一个历史时间点的快照进行恢复。</p>
+            <div id="backupList" style="max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;">
+                <!-- 备份列表 -->
+            </div>
+            <div class="modal-btns">
+                <button class="modal-cancel" id="restoreCancel">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 基础检测 ====================
+        if (typeof window.supabase === 'undefined') {
+            alert('❌ 云端 SDK 加载失败：请检查网络，或确认 Storage 的 site 桶里 supabase.js 还在。');
+        }
+
+        const SUPABASE_URL = 'https://dnikiddyjaehcqoklzaa.supabase.co'; 
+        const SUPABASE_KEY = 'sb_publishable_svuOGXyWpVLoSo_mVsjxtw_w4_Q3DiF';
+        let supabaseClient = null;
+        if (typeof window.supabase !== 'undefined') {
+            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        }
+        
+        let currentUser = null;
+        let isDataDirty = false;
+        
+        // ！！！超级管理员账号！！！
+        const ADMIN_EMAIL = 'superadmin@fu.com'; 
+
+        // ==================== 核心常量与工具 ====================
+        const DAY_HEIGHT = 2160, MINUTE_HEIGHT = DAY_HEIGHT / 1440, HOUR_HEIGHT = MINUTE_HEIGHT * 60;
+        const colorPool = ['#007aff', '#34c759', '#ff9500', '#ff3b30', '#af52de', '#5856d6'];
+        let colorIndex = 0, currentSelectDate = '', editTargetIndex = null, editTargetDate = '';
+        let copyTargets = [], editColorMode = 'auto', editFixedColor = '';
+        // 日期范围：起点固定 2024-01-01，终点跟着今天往后滚（今天 + 2 年），
+        // 这样时间往前走的时候，不需要改代码就还能往后加日程。
+        const START_YEAR = 2024, START_MONTH = 1, START_DAY = 1;
+        let END_YEAR = 2026, END_MONTH = 12, END_DAY = 31;
+        let MIN_DATE = '2024-01-01', MAX_DATE = '2026-12-31';
+        function refreshDateRange() {
+            const now = new Date();
+            const end = new Date(now.getFullYear() + 2, now.getMonth(), now.getDate());
+            END_YEAR = end.getFullYear(); END_MONTH = end.getMonth() + 1; END_DAY = end.getDate();
+            MIN_DATE = formatDateKey(START_YEAR, START_MONTH, START_DAY);
+            MAX_DATE = formatDateFromDate(end);
+        }
+        refreshDateRange();
+        let allTaskData = {};
+        let allTodoData = {};
+        let currentTodoId = null;
+        let activeUserId = null;
+        const $ = id => document.getElementById(id);
+
+        // ==================== 本地存储层（按账号隔离 / 防损坏 / 防配额） ====================
+        // 旧版本的键名不带账号后缀，退出登录时还会被清掉；现在改成 "键名::用户ID"，
+        // 一台设备上换人登录也绝不会读到上一个人的数据。
+        const LS_LEGACY_ADOPTED = 'timeLineLegacyAdoptedBy';
+        const lsKey = {
+            tasks:   uid => 'timeLineVertical::' + uid,
+            todos:   uid => 'timeLineTodos::' + uid,
+            backups: uid => 'timeLineBackups::' + uid,
+            pending: uid => 'timeLinePendingSync::' + uid
+        };
+
+        function safeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+        function safeParse(raw, fallback) {
+            if (raw === null || raw === undefined || raw === '') return fallback;
+            try { const v = JSON.parse(raw); return (v === null || v === undefined) ? fallback : v; }
+            catch (e) { console.warn('本地数据损坏，已忽略并留空：', e); return fallback; }
+        }
+        let quotaWarned = false;
+        function safeSet(key, val) {
+            try { localStorage.setItem(key, val); return true; }
+            catch (e) {
+                console.warn('本地写入失败：', key, e);
+                if (!quotaWarned) {
+                    quotaWarned = true;
+                    alert('⚠️ 手机本地存储空间不足，这次改动可能没能存进本地缓存。\n建议先「导出全部日程」留一份，再删掉一些历史日程。');
+                }
+                return false;
+            }
+        }
+        // 快照池单独处理：写不进去就逐级减少保留份数，绝不因为配额问题打断页面
+        function writeBackups(list) {
+            for (const keep of [10, 5, 2, 1]) {
+                const trimmed = list.slice(0, keep);
+                if (safeSet(lsKey.backups(currentUser.id), JSON.stringify(trimmed))) return;
+            }
+        }
+
+        function readDirtyFlag(uid) { return !!safeGet(lsKey.pending(uid)); }
+        function markDirty(v) {
+            isDataDirty = v;
+            if (!currentUser) return;
+            if (v) safeSet(lsKey.pending(currentUser.id), String(Date.now()));
+            else { try { localStorage.removeItem(lsKey.pending(currentUser.id)); } catch (e) {} }
+        }
+
+        // 把没有账号后缀的老数据，迁移给「升级后第一个登录的账号」，只做一次
+        function adoptLegacyCache(uid) {
+            if (safeGet(LS_LEGACY_ADOPTED)) return;
+            if (safeGet(lsKey.tasks(uid)) || safeGet(lsKey.todos(uid))) return;
+            // 管理员账号只用来看反馈，不碰日历数据，别让它把老数据认领走
+            if (currentUser && currentUser.email === ADMIN_EMAIL) return;
+            const legacyTasks = safeParse(safeGet('timeLineVertical'), null);
+            const legacyTodos = safeParse(safeGet('timeLineTodos'), null);
+            const legacyBackups = safeParse(safeGet('timeLineBackups'), null);
+            if (legacyTasks) safeSet(lsKey.tasks(uid), JSON.stringify(legacyTasks));
+            if (legacyTodos) safeSet(lsKey.todos(uid), JSON.stringify(legacyTodos));
+            if (Array.isArray(legacyBackups) && legacyBackups.length) safeSet(lsKey.backups(uid), JSON.stringify(legacyBackups));
+            safeSet(LS_LEGACY_ADOPTED, uid);
+            ['timeLineVertical', 'timeLineTodos', 'timeLineBackups'].forEach(k => {
+                try { localStorage.removeItem(k); } catch (e) {}
+            });
+        }
+
+        function loadUserCache(uid) {
+            const t = safeParse(safeGet(lsKey.tasks(uid)), {});
+            const d = safeParse(safeGet(lsKey.todos(uid)), {});
+            allTaskData = (t && typeof t === 'object' && !Array.isArray(t)) ? t : {};
+            allTodoData = (d && typeof d === 'object' && !Array.isArray(d)) ? d : {};
+            isDataDirty = readDirtyFlag(uid);
+            // 顺手把存在本地的脏数据修好（只修显示得出来的东西），修完直接落盘，不额外标脏
+            if (sanitizeData()) writeCacheOnly();
+        }
+        function bindUserCache(uid) { adoptLegacyCache(uid); loadUserCache(uid); }
+
+        // 只写缓存，不标脏、不触发推送（从云端拉下来时用）
+        function writeCacheOnly() {
+            if (!currentUser) return;
+            safeSet(lsKey.tasks(currentUser.id), JSON.stringify(allTaskData));
+            safeSet(lsKey.todos(currentUser.id), JSON.stringify(allTodoData));
+        }
+
+        // ==================== 备份功能（按账号隔离） ====================
+        function backupLocalData() {
+            if (!currentUser) return; // 必须登录后才备份
+            
+            const scheduleStr = JSON.stringify(allTaskData);
+            const todoStr = JSON.stringify(allTodoData);
+            
+            // 🛡️ 核心防护：如果是空数据，直接拒绝备份，绝不污染快照池
+            if (scheduleStr === '{}' || scheduleStr === '[]' || scheduleStr === 'null') {
+                if (todoStr === '{}' || todoStr === '[]' || todoStr === 'null') {
+                    return;
+                }
+            }
+
+            const timestamp = Date.now();
+            const snapshot = { time: timestamp, schedule: scheduleStr, todo: todoStr };
+            
+            // 取出已有的快照数组（只读自己账号的）
+            let snapshots = safeParse(safeGet(lsKey.backups(currentUser.id)), []);
+            if (!Array.isArray(snapshots)) snapshots = [];
+            
+            // 如果上一次备份和这次的数据完全一样，就不存了，避免撑爆存储
+            if (snapshots.length > 0) {
+                const last = snapshots[0];
+                if (last && last.schedule === snapshot.schedule && last.todo === snapshot.todo) return;
+            }
+
+            snapshots.unshift(snapshot);
+            // 只保留最近 10 次快照（写不进去时自动降级）
+            if (snapshots.length > 10) snapshots = snapshots.slice(0, 10);
+            
+            writeBackups(snapshots);
+        }
+
+        // 绑定恢复弹窗
+        $('restoreBtn').onclick = () => {
+            const list = $('backupList');
+            list.innerHTML = '';
+            const snapshots = safeParse(safeGet(lsKey.backups(currentUser.id)), []);
+            
+            if (!Array.isArray(snapshots) || snapshots.length === 0) {
+                list.innerHTML = '<div style="text-align:center; padding:20px; opacity:0.5;">暂无备份记录</div>';
+            } else {
+                snapshots.forEach((snap, index) => {
+                    if (!snap || !snap.time) return;
+                    const date = new Date(snap.time).toLocaleString();
+                    // 计算一下里面有几天日程
+                    const scheduleObj = safeParse(snap.schedule, {});
+                    const totalTasks = Object.values(scheduleObj).reduce((sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0), 0);
+                    const todoCount = Object.keys(safeParse(snap.todo, {}) || {}).length;
+                    
+                    const btn = document.createElement('button');
+                    btn.className = 'op-btn';
+                    btn.style.cssText = 'background: var(--bg-input); color: var(--text-primary); text-align: left; padding: 12px; border: 1px solid var(--border-normal); display: flex; justify-content: space-between; align-items: center;';
+                    btn.innerHTML = `
+                        <div>
+                            <div style="font-weight:bold; font-size:14px; margin-bottom:4px;">${date}</div>
+                            <div style="font-size:12px; opacity:0.7;">包含 ${totalTasks} 条日程${todoCount ? '、' + todoCount + ' 条待办' : ''}</div>
+                        </div>
+                        <span style="color:#007aff; font-weight:bold;">恢复此版本</span>
+                    `;
+                    btn.onclick = () => {
+                        if (!confirm(`⚠️ 确定要将数据恢复到 ${date} 的状态吗？\n当前的数据会被覆盖！`)) return;
+                        const restoredTasks = safeParse(snap.schedule, null);
+                        const restoredTodos = safeParse(snap.todo, null);
+                        if (!restoredTasks) { alert('❌ 该快照内容已损坏，请选择其他快照。'); return; }
+                        allTaskData = restoredTasks;
+                        allTodoData = restoredTodos || {};
+                        saveStorage(); // 触发自动推送到云端
+                        saveTodoStorage();
+                        renderTask();
+                        updateDateDots();
+                        $('restoreModal').style.display = 'none';
+                        alert('✅ 数据已恢复，并正在同步到云端！');
+                    };
+                    list.appendChild(btn);
+                });
+            }
+            $('restoreModal').style.display = 'flex';
+        };
+        $('closeRestoreModal').onclick = () => $('restoreModal').style.display = 'none';
+        $('restoreCancel').onclick = () => $('restoreModal').style.display = 'none';
+
+        // ==================== 清理一年以前的旧数据 ====================
+        function oneYearAgoStr() {
+            const now = new Date();
+            return formatDateFromDate(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate()));
+        }
+        function purgeOldData() {
+            const cutoff = oneYearAgoStr();                 // 早于这一天的都算「一年以前」
+            const oldDates = Object.keys(allTaskData).filter(d => d < cutoff && Array.isArray(allTaskData[d]) && allTaskData[d].length > 0).sort();
+            const taskCount = oldDates.reduce((n, d) => n + allTaskData[d].length, 0);
+            const oldTodoIds = Object.keys(allTodoData).filter(k => {
+                const t = allTodoData[k];
+                return t && t.endDate && t.endDate < cutoff;   // 只清「截止日早就过了」的，还在进行中的不碰
+            });
+
+            if (taskCount === 0 && oldTodoIds.length === 0) {
+                alert(`没有一年以前的日程。\n（早于 ${cutoff} 的才会被清理）`);
+                return;
+            }
+
+            const msg = `将要删除 ${cutoff} 之前的旧数据：\n\n· 日程：${oldDates.length} 天，共 ${taskCount} 条\n· 待办：${oldTodoIds.length} 条（截止日早于 ${cutoff}）\n\n删除前会自动做一份本地快照，之后仍可用「恢复备份」找回。\n\n确定吗？`;
+            if (!confirm(msg)) return;
+            if (!confirm('再次确认：这一步删掉的内容不会再显示，只能从「恢复备份」恢复。\n继续？')) return;
+
+            backupLocalData(); // 先把删除前的样子存一份快照（防手滑）
+            oldDates.forEach(d => { delete allTaskData[d]; });
+            oldTodoIds.forEach(k => { delete allTodoData[k]; });
+            saveStorage();
+            saveTodoStorage();
+            createDateList();  // 重建日期条（含黄点）+ 回到今天
+            if ($('overviewModal').style.display === 'flex') renderOverview();  // 清理完把全览列表也刷新
+            alert(`✅ 已清理：删除 ${taskCount} 条旧日程、${oldTodoIds.length} 条旧待办。`);
+        }
+
+        // ==================== 登录逻辑 ====================
+        $('authSubmitBtn').onclick = async function() {
+            if (!supabaseClient) {
+                alert('❌ 无法登录：云端 SDK 未加载！\n请检查手机网络，并重新打开 App。');
+                return;
+            }
+
+            const email = $('authEmail').value.trim();
+            const password = $('authPassword').value.trim();
+            
+            if (!email || !password) {
+                $('authError').textContent = '请填写邮箱和密码';
+                $('authError').style.display = 'block';
+                return;
+            }
+
+            $('authSubmitBtn').textContent = '登录中...';
+            $('authSubmitBtn').disabled = true;
+            $('authError').style.display = 'none';
+
+            try {
+                const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                if (error) throw error;
+            } catch (err) {
+                console.error(err);
+                alert('❌ 登录失败：\n' + (err.message || '网络请求超时，请检查网络'));
+                $('authError').textContent = err.message || '操作失败';
+                $('authError').style.display = 'block';
+                $('authSubmitBtn').textContent = '登 录';
+                $('authSubmitBtn').disabled = false;
+            }
+        };
+
+        async function handleLogout() {
+            // 先把还没推上去的改动抢救一次（断网时最多等 4 秒，不卡住退出）
+            if (isDataDirty) {
+                try { await Promise.race([pushToCloud(false), new Promise(r => setTimeout(r, 4000))]); } catch (e) {}
+            }
+            if (supabaseClient) await supabaseClient.auth.signOut();
+            // 本地缓存现在按账号隔离保存，退出时不删：
+            // 下次同一个人登录还能直接看到自己的离线数据，换人登录也读不到别人的。
+            allTaskData = {};
+            allTodoData = {};
+            isDataDirty = false;
+            activeUserId = null;
+            location.reload();
+        }
+        $('logoutBtn').onclick = handleLogout;
+
+        // 监听登录状态，切换 UI
+        if (supabaseClient) {
+            supabaseClient.auth.onAuthStateChange((event, session) => {
+                if (session) {
+                    const uid = session.user.id;
+                    currentUser = session.user;
+                    $('currentUserEmail').textContent = currentUser.email;
+                    $('currentUserEmail').style.display = 'inline-block';
+                    $('authScreen').style.display = 'none';
+                    $('logoutBtn').style.display = 'inline-block';
+                    $('authSubmitBtn').disabled = false;
+                    $('authSubmitBtn').textContent = '登 录';
+
+                    // 只是 token 自动续期（TOKEN_REFRESHED 等）：同一个人，什么都不做，
+                    // 否则每次续期都会重新拉云端 + 重渲染，可能把刚改的东西盖掉。
+                    if (activeUserId === uid) return;
+                    activeUserId = uid;
+
+                    // 读取「这个人自己的」本地缓存（不会读到上一个登录者的数据）
+                    bindUserCache(uid);
+
+                    // 如果不是本次打开页面的第一次登录（例如上一个人退出后换人登录），
+                    // 先把屏幕上遗留的内容清掉，否则会看到上一个人的日程。
+                    if (isCalendarInit) {
+                        $('taskList').innerHTML = '';
+                        $('todoList').innerHTML = '';
+                        renderTask();
+                        updateDateDots();
+                    }
+
+                    // ---- 核心判断：是否为管理员 ----
+                    if (currentUser.email === ADMIN_EMAIL) {
+                        // 隐藏日历相关 UI 和按钮
+                        $('calendarApp').style.display = 'none';
+                        $('themeToggleBtn').style.display = 'none';
+                        $('backTodayBtn').style.display = 'none';
+                        $('overviewBtn').style.display = 'none';
+                        $('exportBtn').style.display = 'none';
+                        $('importBtn').style.display = 'none';
+                        $('saveBtn').style.display = 'none';
+                        $('restoreBtn').style.display = 'none';
+                        $('clearAllBtn').style.display = 'none';
+                        $('feedbackBtn').style.display = 'none';
+                        
+                        // 显示管理员面板
+                        $('adminPanel').style.display = 'block';
+                        loadAdminFeedbacks(); // 加载反馈数据
+                    } else {
+                        // 普通用户：显示日历
+                        $('calendarApp').style.display = 'block';
+                        $('themeToggleBtn').style.display = 'inline-block';
+                        $('backTodayBtn').style.display = 'inline-block';
+                        $('overviewBtn').style.display = 'inline-block';
+                        $('exportBtn').style.display = 'inline-block';
+                        $('importBtn').style.display = 'inline-block';
+                        $('saveBtn').style.display = 'inline-block';
+                        $('restoreBtn').style.display = 'inline-block';
+                        $('clearAllBtn').style.display = 'inline-block';
+                        $('feedbackBtn').style.display = 'inline-block';
+                        
+                        // 隐藏管理员面板
+                        $('adminPanel').style.display = 'none';
+
+                        // 初始化日历并拉取数据
+                        initCalendarUI();
+                        pullFromCloud(); 
+                    }
+                } else {
+                    // 未登录：重置所有状态（本地缓存按账号保留，不删除）
+                    currentUser = null;
+                    activeUserId = null;
+                    allTaskData = {};
+                    allTodoData = {};
+                    isDataDirty = false;
+                    $('currentUserEmail').style.display = 'none';
+                    $('authScreen').style.display = 'flex';
+                    $('logoutBtn').style.display = 'none';
+                    $('calendarApp').style.display = 'none';
+                    $('adminPanel').style.display = 'none';
+                }
+            });
+        }
+
+        // ==================== 管理员专属逻辑 ====================
+        async function loadAdminFeedbacks() {
+            const list = $('adminFeedbackList');
+            list.innerHTML = '<div style="text-align:center;padding:20px;opacity:0.5;">加载中...</div>';
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('feedbacks')
+                    .select('*')
+                    .order('created_at', { ascending: false });
+                
+                if (error) throw error;
+
+                $('adminStats').textContent = `共计 ${data.length} 条反馈`;
+
+                if (data.length === 0) {
+                    list.innerHTML = '<div style="text-align:center;padding:30px;opacity:0.5;">暂无反馈</div>';
+                    return;
+                }
+
+                list.innerHTML = '';
+                data.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'feedback-card';
+                    const date = new Date(item.created_at).toLocaleString();
+                    div.innerHTML = `
+                        <div class="feedback-meta">
+                            <span>来自：<strong>${esc(item.user_email || '')}</strong></span>
+                            <span>${date}</span>
+                        </div>
+                        <div class="feedback-content">${esc(item.content)}</div>
+                        <div class="feedback-actions"><button class="fb-del" type="button">删除</button></div>
+                    `;
+                    const delBtn = div.querySelector('.fb-del');
+                    delBtn.onclick = async () => {
+                        if (!confirm('确定删除这条反馈？删除后不可恢复。')) return;
+                        delBtn.disabled = true; delBtn.textContent = '删除中…';
+                        const { error } = await supabaseClient.from('feedbacks').delete().eq('id', item.id);
+                        if (error) {
+                            delBtn.disabled = false; delBtn.textContent = '删除';
+                            alert('删除失败：' + (error.message || error) +
+                                  '\n\n多半是数据库没给 feedbacks 开删除权限。用管理员账号在 Supabase 的 SQL Editor 里执行：\n' +
+                                  "create policy \"Admin can delete feedback\" on feedbacks for delete\n" +
+                                  "using (auth.jwt() ->> 'email' = 'superadmin@fu.com');");
+                            return;
+                        }
+                        div.remove();
+                        const left = list.querySelectorAll('.feedback-card').length;
+                        $('adminStats').textContent = `共计 ${left} 条反馈`;
+                        if (!left) list.innerHTML = '<div style="text-align:center;padding:30px;opacity:0.5;">暂无反馈</div>';
+                    };
+                    list.appendChild(div);
+                });
+            } catch (e) {
+                console.error(e);
+                list.innerHTML = `<div style="color:#ff3b30;text-align:center;padding:20px;">拉取失败：${e.message}</div>`;
+            }
+        }
+
+
+        // ==================== 智能添加（白话 / 多行 / JSON 都从这里进） ====================
+        // 文字送上 Supabase 云函数，由它去调 DeepSeek（API key 只存在服务端，不进客户端）
+        // 云函数名：后台显示名是 parse-schedule，但真实 slug 是 smooth-action（改名字不会改 URL），
+        // 所以先按 smooth-action 调，404 再试另一个名字。
+        const PARSE_FUNCTIONS = ['smooth-action', 'parse-schedule'];
+
+        async function callParseFunction(body) {
+            let lastErr = null;
+            for (const name of PARSE_FUNCTIONS) {
+                let timer = null;
+                const timeout = new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('请求超时（20 秒）')), 20000);
+                });
+                try {
+                    const res = await Promise.race([supabaseClient.functions.invoke(name, { body }), timeout]);
+                    if (!res.error) return res.data;
+                    lastErr = res.error;
+                    const status = res.error && res.error.context && res.error.context.status;
+                    if (status !== 404) break;   // 不是"没这个函数"，就别再试下一个
+                } catch (e) {
+                    lastErr = e;
+                    break;
+                } finally {
+                    clearTimeout(timer);
+                }
+            }
+            throw lastErr || new Error('云函数调用失败');
+        }
+
+        // ==================== 命令执行 ====================
+        // 云函数返回 { ok:true, ops:[...] }；也兼容旧的 { items:[...] } / 单条 { date,start,... }
+        function opsFromData(data) {
+            if (!data || data.ok === false) return [];
+            if (Array.isArray(data.ops)) return data.ops;
+            const raw = Array.isArray(data.items) ? data.items : (data.date ? [data] : []);
+            return raw.filter(x => x && x.date).map(x => ({
+                op: x.isTodo ? 'add_todo' : 'add',
+                date: x.date, start: x.start, end: x.end, content: x.content, isTodo: !!x.isTodo
+            }));
+        }
+
+        function pushTodoItem(startDate, endDate, content) {
+            const id = genTodoId();
+            allTodoData[id] = { id: id, content: content, startDate: startDate, endDate: endDate, color: colorPool[colorIndex++ % colorPool.length], done: {}, createdAt: Date.now() };
+        }
+
+        function matchTasksOn(date, match) {
+            const list = Array.isArray(allTaskData[date]) ? allTaskData[date] : [];
+            const kw = String((match && match.content) || '').trim();
+            const st = match && match.start ? normalizeTimeStr(match.start) : null;
+            const out = [];
+            list.forEach((t, i) => {
+                if (!t || typeof t.content !== 'string') return;
+                if (kw && !t.content.includes(kw)) return;
+                if (st && t.start !== st) return;
+                out.push({ i: i, t: t });
+            });
+            return out;
+        }
+
+        function matchTodoItems(match) {
+            const kw = String((match && match.content) || '').trim();
+            if (!kw) return [];
+            return Object.keys(allTodoData)
+                .filter(k => allTodoData[k] && typeof allTodoData[k].content === 'string' && allTodoData[k].content.includes(kw))
+                .map(k => ({ id: k, t: allTodoData[k] }));
+        }
+
+        function validateParsedItem(it) {
+            if (!isValidTargetDate(it.date)) throw new Error('日期不在可填范围：' + it.date);
+            const s = normalizeTimeStr(it.start), e = normalizeTimeStr(it.end);
+            if (!s || !e) throw new Error('时间格式不对：' + it.start + ' ~ ' + it.end);
+            if (timeToMin(e) <= timeToMin(s)) throw new Error('结束时间不晚于开始：' + s + ' ~ ' + e);
+            const content = String(it.content || '').trim();
+            if (!content) throw new Error('未解析出要做的事');
+            return { date: it.date, start: s, end: e, content: content, isTodo: !!it.isTodo };
+        }
+        // 先排计划（只读、不改数据），再让用户确认，最后才执行
+        function planOps(ops) {
+            const plan = [], problems = [], info = [];
+
+            ops.forEach((op, n) => {
+                const kind = String((op && op.op) || '').toLowerCase();
+                const no = '第 ' + (n + 1) + ' 条';
+
+                if (kind === 'add' || kind === 'add_todo') {
+                    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(op.date || '')) ? String(op.date) : getTodayStr();
+                    const content = String(op.content == null ? '' : op.content);
+                    const s = normalizeTimeStr(op.start);
+                    let it;
+                    try {
+                        if (kind === 'add_todo' || !s) {
+                            // 没给具体时间（或者模型只给了内容）→ 按待办处理
+                            it = validateParsedItem({ date: date, start: '09:00', end: '10:00', content: content, isTodo: true });
+                        } else {
+                            let e = normalizeTimeStr(op.end) || minToTime(timeToMin(s) + 60);
+                            if (timeToMin(e) <= timeToMin(s)) e = minToTime(timeToMin(s) + 60);
+                            it = validateParsedItem({ date: date, start: s, end: e, content: content, isTodo: !!op.isTodo });
+                        }
+                    } catch (e) { problems.push(no + '：' + e.message); return; }
+                    plan.push({
+                        label: (it.isTodo ? '添加待办 ' : '添加 ') + it.date + ' ' + it.start + '~' + it.end + ' 「' + it.content + '」',
+                        date: it.date,
+                        run: function () {
+                            if (it.isTodo) {
+                                pushTodoItem(it.date, it.date, it.content);
+                            } else {
+                                if (!allTaskData[it.date]) allTaskData[it.date] = [];
+                                allTaskData[it.date].push({ start: it.start, end: it.end, content: it.content, colorMode: 'auto', color: '' });
+                                allTaskData[it.date].sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+                            }
+                        }
+                    });
+                    return;
+                }
+
+                if (kind === 'update' || kind === 'move') {
+                    const date = String(op.date || '');
+                    if (!isValidTargetDate(date)) { problems.push(no + '：原日期无效（' + date + '）'); return; }
+                    if (!Array.isArray(allTaskData[date]) || !allTaskData[date].length) { problems.push(no + '：' + date + ' 没有日程'); return; }
+                    const hits = matchTasksOn(date, op.match);
+                    if (hits.length !== 1) {
+                        problems.push(no + '：' + date + ' ' + (hits.length ? '匹配到 ' + hits.length + ' 条，请说得更具体' : '没有找到「' + ((op.match && op.match.content) || '') + '」'));
+                        return;
+                    }
+                    const t = hits[0].t;
+                    const set = op.set || {};
+                    const newDate = set.date ? String(set.date) : date;
+                    if (!isValidTargetDate(newDate)) { problems.push(no + '：目标日期无效（' + set.date + '）'); return; }
+                    const ns = set.start ? normalizeTimeStr(set.start) : t.start;
+                    const ne = set.end ? normalizeTimeStr(set.end) : t.end;
+                    const nc = set.content != null ? String(set.content).trim() : t.content;
+                    if (!ns || !ne || !nc) { problems.push(no + '：时间或内容无效'); return; }
+                    const endFix = timeToMin(ne) <= timeToMin(ns) ? minToTime(timeToMin(ns) + 60) : ne;
+                    plan.push({
+                        label: '修改 ' + date + ' 「' + t.content + '」→ ' + newDate + ' ' + ns + '~' + endFix + ' 「' + nc + '」',
+                        date: newDate,
+                        run: function () {
+                            const list = allTaskData[date];
+                            const idx = list.indexOf(t);
+                            if (idx >= 0) list.splice(idx, 1);
+                            if (!list.length) delete allTaskData[date];
+                            if (!allTaskData[newDate]) allTaskData[newDate] = [];
+                            allTaskData[newDate].push({ start: ns, end: endFix, content: nc, colorMode: t.colorMode || 'auto', color: t.color || '' });
+                            allTaskData[newDate].sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+                        }
+                    });
+                    return;
+                }
+
+                if (kind === 'delete') {
+                    const date = String(op.date || '');
+                    if (!isValidTargetDate(date)) { problems.push(no + '：日期无效（' + date + '）'); return; }
+                    if (!Array.isArray(allTaskData[date]) || !allTaskData[date].length) { problems.push(no + '：' + date + ' 没有日程'); return; }
+                    const hits = matchTasksOn(date, op.match);
+                    if (hits.length !== 1) {
+                        problems.push(no + '：' + date + ' ' + (hits.length ? '匹配到 ' + hits.length + ' 条，请说得更具体' : '没有找到「' + ((op.match && op.match.content) || '') + '」'));
+                        return;
+                    }
+                    const t = hits[0].t;
+                    plan.push({
+                        label: '删除 ' + date + ' ' + t.start + '~' + t.end + ' 「' + t.content + '」',
+                        date: date,
+                        run: function () {
+                            const list = allTaskData[date];
+                            const idx = list.indexOf(t);
+                            if (idx >= 0) list.splice(idx, 1);
+                            if (!list.length) delete allTaskData[date];
+                        }
+                    });
+                    return;
+                }
+
+                if (kind === 'append') {
+                    const date = String(op.date || '');
+                    if (!isValidTargetDate(date)) { problems.push(no + '：日期无效（' + date + '）'); return; }
+                    const hits = matchTasksOn(date, op.match);
+                    if (hits.length !== 1) {
+                        problems.push(no + '：' + date + ' ' + (hits.length ? '匹配到 ' + hits.length + ' 条，请说得更具体' : '没有找到「' + ((op.match && op.match.content) || '') + '」'));
+                        return;
+                    }
+                    const t = hits[0].t;
+                    const extra = String(op.text || '').trim();
+                    if (!extra) { problems.push(no + '：没说要加上什么'); return; }
+                    const merged = (t.content + ' ' + extra).trim();
+                    plan.push({
+                        label: '追加内容 ' + date + ' 「' + t.content + '」→「' + merged + '」',
+                        date: date,
+                        run: function () { t.content = merged; }
+                    });
+                    return;
+                }
+                if (kind === 'task_to_todo') {
+                    const date = String(op.date || '');
+                    if (!isValidTargetDate(date)) { problems.push(no + '：日期无效（' + date + '）'); return; }
+                    if (!Array.isArray(allTaskData[date]) || !allTaskData[date].length) { problems.push(no + '：' + date + ' 没有日程'); return; }
+                    const hits = matchTasksOn(date, op.match);
+                    if (hits.length !== 1) {
+                        problems.push(no + '：' + date + ' ' + (hits.length ? '匹配到 ' + hits.length + ' 条，请说得更具体' : '没有找到「' + ((op.match && op.match.content) || '') + '」'));
+                        return;
+                    }
+                    const t = hits[0].t;
+                    plan.push({
+                        label: '转成待办 ' + date + ' 「' + t.content + '」',
+                        date: date,
+                        run: function () {
+                            const list = allTaskData[date];
+                            const idx = list.indexOf(t);
+                            if (idx >= 0) list.splice(idx, 1);
+                            if (!list.length) delete allTaskData[date];
+                            pushTodoItem(date, date, t.content);
+                        }
+                    });
+                    return;
+                }
+
+                if (kind === 'todo_to_task') {
+                    const hits = matchTodoItems(op.match);
+                    if (hits.length !== 1) { problems.push(no + '：待办' + (hits.length ? '匹配到 ' + hits.length + ' 条' : '没有找到「' + ((op.match && op.match.content) || '') + '」')); return; }
+                    const t = hits[0].t, id = hits[0].id;
+                    const date = op.date ? String(op.date) : clampDateIntoRange(getTodayStr(), t.startDate, t.endDate);
+                    if (!isValidTargetDate(date)) { problems.push(no + '：日期无效（' + date + '）'); return; }
+                    const s = normalizeTimeStr(op.start || '09:00') || '09:00';
+                    let e = normalizeTimeStr(op.end || '') || minToTime(timeToMin(s) + 60);
+                    if (timeToMin(e) <= timeToMin(s)) e = minToTime(timeToMin(s) + 60);
+                    plan.push({
+                        label: '转成日程 ' + date + ' ' + s + '~' + e + ' 「' + t.content + '」',
+                        date: date,
+                        run: function () {
+                            delete allTodoData[id];
+                            if (!allTaskData[date]) allTaskData[date] = [];
+                            allTaskData[date].push({ start: s, end: e, content: t.content, colorMode: 'auto', color: '' });
+                            allTaskData[date].sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+                        }
+                    });
+                    return;
+                }
+
+                if (kind === 'todo_done') {
+                    const hits = matchTodoItems(op.match);
+                    if (hits.length !== 1) { problems.push(no + '：待办' + (hits.length ? '匹配到 ' + hits.length + ' 条' : '没有找到「' + ((op.match && op.match.content) || '') + '」')); return; }
+                    const t = hits[0].t;
+                    const done = op.done !== false;
+                    plan.push({
+                        label: (done ? '标记完成' : '取消完成') + ' 待办「' + t.content + '」',
+                        date: todoCheckKey(t),
+                        run: function () {
+                            if (!t.done || typeof t.done !== 'object') t.done = {};
+                            const k = todoCheckKey(t);
+                            if (done) t.done[k] = true; else delete t.done[k];
+                        }
+                    });
+                    return;
+                }
+
+                if (kind === 'todo_update') {
+                    const hits = matchTodoItems(op.match);
+                    if (hits.length !== 1) { problems.push(no + '：待办' + (hits.length ? '匹配到 ' + hits.length + ' 条' : '没有找到「' + ((op.match && op.match.content) || '') + '」')); return; }
+                    const t = hits[0].t;
+                    const set = op.set || {};
+                    const content = set.content != null ? String(set.content).trim() : t.content;
+                    const sd = set.startDate ? String(set.startDate) : t.startDate;
+                    const ed = set.endDate ? String(set.endDate) : t.endDate;
+                    if (!content) { problems.push(no + '：内容不能为空'); return; }
+                    if (!isValidTargetDate(sd) || !isValidTargetDate(ed) || sd > ed) { problems.push(no + '：日期无效'); return; }
+                    plan.push({
+                        label: '修改待办「' + t.content + '」→「' + content + '」' + sd + '~' + ed,
+                        date: sd,
+                        run: function () { t.content = content; t.startDate = sd; t.endDate = ed; }
+                    });
+                    return;
+                }
+
+                if (kind === 'todo_delete') {
+                    const hits = matchTodoItems(op.match);
+                    if (hits.length !== 1) { problems.push(no + '：待办' + (hits.length ? '匹配到 ' + hits.length + ' 条' : '没有找到「' + ((op.match && op.match.content) || '') + '」')); return; }
+                    const id = hits[0].id, t = hits[0].t;
+                    plan.push({
+                        label: '删除待办「' + t.content + '」',
+                        date: t.startDate,
+                        run: function () { delete allTodoData[id]; }
+                    });
+                    return;
+                }
+
+                if (kind === 'query') {
+                    const date = op.date ? String(op.date) : '';
+                    const kw = String(op.keyword || '').trim();
+                    const lines = [];
+                    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                        const list = (allTaskData[date] || []).map(x => '  ' + x.start + '~' + x.end + ' ' + String(x.content).split('\n')[0]);
+                        const todos = getTodosForDate(date).map(x => '  [待办] ' + String(x.content).split('\n')[0]);
+                        lines.push(date + '：' + (list.length + todos.length ? '\n' + list.concat(todos).join('\n') : '  （空）'));
+                    } else if (kw) {
+                        Object.keys(allTaskData).forEach(d => {
+                            (allTaskData[d] || []).forEach(x => { if (String(x.content).includes(kw)) lines.push(d + ' ' + x.start + '~' + x.end + ' ' + String(x.content).split('\n')[0]); });
+                        });
+                        Object.keys(allTodoData).forEach(k => {
+                            const x = allTodoData[k];
+                            if (x && String(x.content).includes(kw)) lines.push('[待办] ' + x.startDate + '~' + x.endDate + ' ' + String(x.content).split('\n')[0]);
+                        });
+                    } else { problems.push(no + '：查询需要日期或关键词'); return; }
+                    info.push(lines.join('\n'));
+                    return;
+                }
+
+                problems.push(no + '：无法识别的命令（' + (kind || '空') + '）');
+            });
+
+            return { plan: plan, problems: problems, info: info };
+        }
+
+        async function smartParse() {
+            const btn = $('smartParseBtn');
+            if (btn.disabled) return;   // 防止连点
+            const text = taskInput.value.trim();
+            if (!text) { alert('请输入命令。'); return; }
+
+            // ① 输入的是之前导出的 JSON → 走合并导入
+            let imported = null;
+            try { imported = JSON.parse(text); } catch (e) { imported = null; }
+            if (imported && typeof imported === 'object' && !Array.isArray(imported)) {
+                try {
+                    const result = mergeImportedData(imported);
+                    taskInput.value = '';
+                    finishImport(result);
+                } catch (err) {
+                    alert('该 JSON 无效：' + (err.message || err));
+                }
+                return;
+            }
+
+            // ② 自然语言命令 → 交给云函数解析成操作列表
+            if (!supabaseClient) { alert('云端未连接，请检查网络。'); return; }
+            btn.disabled = true; btn.textContent = '执行中…';
+            try {
+                const data = await callParseFunction({ text: text, today: getTodayStr(), weekday: '日一二三四五六'[new Date().getDay()] });
+                const ops = opsFromData(data);
+                if (!ops.length) throw new Error((data && data.reason) || '无法理解这段内容');
+
+                const res = planOps(ops);
+                if (!res.plan.length) {
+                    alert((res.problems.length ? '未执行：\n' + res.problems.join('\n') : '没有可执行的操作') + (res.info.length ? '\n\n' + res.info.join('\n') : ''));
+                    return;
+                }
+                const preview = res.plan.map((p, i) => (i + 1) + '. ' + p.label).join('\n');
+                const ask = '将执行 ' + res.plan.length + ' 项：\n' + preview +
+                    (res.problems.length ? '\n\n未处理 ' + res.problems.length + ' 条：\n' + res.problems.join('\n') : '') +
+                    '\n\n确定执行吗？';
+                if (!confirm(ask)) return;
+
+                res.plan.forEach(p => p.run());
+                saveStorage(); saveTodoStorage();
+
+                const dates = res.plan.map(p => p.date).filter(d => d && isValidTargetDate(d));
+                const first = dates.slice().sort()[0];
+                if (first && first !== currentSelectDate) { switchDate(first); scrollToDate(first); }
+                renderTask(); updateDateDots();
+                taskInput.value = '';
+                alert('已执行 ' + res.plan.length + ' 项。' + (res.info.length ? '\n\n' + res.info.join('\n') : ''));
+            } catch (e) {
+                const msg = (e && e.message) || String(e);
+                alert('解析失败：' + msg +
+                    (/not found|404|Failed to send|Function/i.test(msg)
+                        ? '\n\n云函数尚未部署。请在 Supabase 后台的 Edge Functions 中部署 parse-schedule.ts，并在 Secrets 中配置 DEEPSEEK_API_KEY。'
+                        : ''));
+            } finally {
+                btn.disabled = false; btn.textContent = '执行';
+            }
+        }
+
+        $('smartParseBtn').onclick = smartParse;
+
+        // ==================== 普通用户的反馈提交逻辑 ====================
+        $('feedbackBtn').onclick = () => {
+            $('feedbackContent').value = '';
+            $('feedbackModal').style.display = 'flex';
+        };
+        $('closeFeedbackModal').onclick = () => $('feedbackModal').style.display = 'none';
+        $('feedbackCancel').onclick = () => $('feedbackModal').style.display = 'none';
+
+        $('feedbackSubmit').onclick = async () => {
+            const content = $('feedbackContent').value.trim();
+            if (!content) { alert('反馈内容不能为空'); return; }
+
+            $('feedbackSubmit').textContent = '提交中...';
+            $('feedbackSubmit').disabled = true;
+
+            try {
+                const { error } = await supabaseClient.from('feedbacks').insert({
+                    user_email: currentUser.email,
+                    content: content
+                });
+                if (error) throw error;
+                alert('✅ 反馈已成功提交给超级管理员，感谢您的建议！');
+                $('feedbackModal').style.display = 'none';
+            } catch (e) {
+                console.error(e);
+                alert('提交失败：' + e.message);
+            } finally {
+                $('feedbackSubmit').textContent = '提交';
+                $('feedbackSubmit').disabled = false;
+            }
+        };
+
+        // ==================== 日历逻辑（普通用户） ====================
+        let isCalendarInit = false;
+        function initCalendarUI() {
+            if (isCalendarInit) return;
+            isCalendarInit = true;
+            initTheme(); buildHourAxis(); initYearMonthSelect(); updateQuadUI(); createDateList();
+            setInterval(updateNowLine, 1000); setTimeout(updateNowLine, 200); setTimeout(updateMonthByScroll, 400);
+            setInterval(autoPull, 30000);   // 后台每隔 30 秒看一眼云端有没有别的设备的改动
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoPull(); });
+        }
+
+        // 后台静默刷新：手机上改了，电脑上开着页面也能自己更新，不用退出重进
+        function autoPull() {
+            if (!currentUser || !supabaseClient || isDataDirty) return;
+            if (document.visibilityState !== 'visible') return;
+            // 有弹窗开着就别动数据，免得正在编辑的条目被刷新掉
+            if (document.querySelector('.modal-wrap[style*="flex"]')) return;
+            pullFromCloud(false, true);
+        }
+
+        let syncTimer = null, retryTimer = null;
+        function schedulePush() {
+            clearTimeout(syncTimer);
+            syncTimer = setTimeout(() => { if (isDataDirty) pushToCloud(false); }, 2000);
+        }
+
+        async function pushToCloud(showMsg = false) {
+            if (!currentUser || !supabaseClient) {
+                if (showMsg) alert('未登录，无法保存到云端。');
+                return false;
+            }
+            if (!isDataDirty) {
+                if (showMsg) alert('云端已是最新，没有需要上传的改动。');
+                return true;
+            }
+
+            const uid = currentUser.id;
+            try {
+                const { error } = await supabaseClient
+                    .from('user_schedules')
+                    .upsert({ 
+                        user_id: uid,
+                        schedule_data: allTaskData, 
+                        todo_data: allTodoData,
+                        updated_at: new Date()
+                    }, { onConflict: 'user_id' });
+                
+                if (error) throw error;
+                if (currentUser && currentUser.id === uid) markDirty(false); // 清掉「未同步」标记
+                if (showMsg) alert('✅ 已成功保存到云端');
+                return true;
+            } catch (e) {
+                console.error('云端保存失败：', e);
+                // 失败不吞：保留未同步标记，15 秒后自动重试一次
+                clearTimeout(retryTimer);
+                retryTimer = setTimeout(() => { retryTimer = null; if (isDataDirty) pushToCloud(false); }, 15000);
+                if (showMsg) alert('❌ 云端保存失败：' + (e.message || e) + '\n\n本地数据未丢失，联网后会自动重试。');
+                return false;
+            }
+        }
+
+        async function pullFromCloud(showMsg = false, quiet = false) {
+            if (!currentUser || !supabaseClient) return;
+            const uid = currentUser.id;
+            try {
+                const { data, error } = await supabaseClient
+                    .from('user_schedules')
+                    .select('*')
+                    .eq('user_id', uid)
+                    .maybeSingle();
+
+                if (error) throw error;
+                if (!currentUser || currentUser.id !== uid) return; // 期间退出/换人了，丢弃结果
+
+                // 🛡️ 本地有还没推上去的改动 → 本地优先，绝不覆盖
+                if (isDataDirty) {
+                    console.warn('本地有未同步的改动，跳过云端覆盖，改为推送本地数据。');
+                    await pushToCloud(false);
+                    if (showMsg) alert('本地有未同步的改动，已优先保留本地数据并上传。');
+                    return;
+                }
+
+                if (data) {
+                    const cloudTasks = data.schedule_data || {};
+                    const cloudTodos = data.todo_data || {};
+
+                    // 防覆盖保护：如果云端是空的，但本地有数据，千万别覆盖本地，反而要把本地推上去
+                    if (Object.keys(cloudTasks).length === 0 && Object.keys(cloudTodos).length === 0 && (Object.keys(allTaskData).length > 0 || Object.keys(allTodoData).length > 0)) {
+                        console.warn('云端为空，但本地有数据，触发本地推送到云端保护...');
+                        markDirty(true);
+                        await pushToCloud(false);
+                        return;
+                    }
+
+                    // 云端和本地一模一样就什么都不做（后台自动刷新时不至于一直重画）
+                    const changed = JSON.stringify(cloudTasks) !== JSON.stringify(allTaskData) || JSON.stringify(cloudTodos) !== JSON.stringify(allTodoData);
+
+                    allTaskData = cloudTasks;
+                    allTodoData = cloudTodos;
+                    // 云端如果存着格式不对的旧数据，这里修好再推回去
+                    if (sanitizeData()) markDirty(true);
+                    writeCacheOnly();
+                    if (changed) {
+                        backupLocalData(); // 拉取成功后做一次快照
+                        renderTask(); updateDateDots();
+                    }
+                    if (isDataDirty) schedulePush();
+                    if (showMsg) alert('✅ 已拉取最新日程');
+                } else {
+                    // 云端还没有这个账号的数据：把本地的推上去
+                    if (Object.keys(allTaskData).length > 0 || Object.keys(allTodoData).length > 0) markDirty(true);
+                    await pushToCloud(false); 
+                }
+            } catch (e) {
+                console.error('拉取云端数据失败：', e);
+                if (quiet) return;   // 后台自动刷新失败就不打扰了
+                alert('⚠️ 没能从云端拉取数据：' + (e.message || e) +
+                      '\n\n现在显示的是这台设备上保存的本地数据，没有丢。\n请检查网络后重新打开，或点「保存全部日程」再试。');
+            }
+        }
+
+        function saveStorage() { 
+            if (!currentUser) return;
+            safeSet(lsKey.tasks(currentUser.id), JSON.stringify(allTaskData)); 
+            markDirty(true);
+            backupLocalData(); // 本地保存时，立刻做一次快照备份
+            schedulePush();
+        }
+        function saveTodoStorage() { 
+            if (!currentUser) return;
+            safeSet(lsKey.todos(currentUser.id), JSON.stringify(allTodoData)); 
+            markDirty(true);
+            backupLocalData(); // 本地保存时，立刻做一次快照备份
+            schedulePush();
+        }
+
+        const dateScroll = $('dateScroll'), monthShow = $('monthShow'), taskList = $('taskList'), startTime = $('startTime'), endTime = $('endTime'), taskInput = $('taskInput'), addBtn = $('addBtn');
+        const hourAxis = $('hourAxis'), nowLine = $('nowLine'), backTodayBtn = $('backTodayBtn'), exportBtn = $('exportBtn'), importBtn = $('importBtn'), fileInput = $('fileInput');
+        const yearSel = $('yearSel'), monthSel = $('monthSel'), jumpYMConfirm = $('jumpYMConfirm'), editModal = $('editModal'), editStart = $('editStart'), editEnd = $('editEnd'), editContent = $('editContent'), editColorPicker = $('editColorPicker'), modalCancel = $('modalCancel'), modalSave = $('modalSave'), modalDelete = $('modalDelete');
+        const moveBtn = $('moveBtn'), copyBtn = $('copyBtn'), moveDate = $('moveDate'), saveBtn = $('saveBtn'), restoreBtn = $('restoreBtn'), clearAllBtn = $('clearAllBtn'), themeToggleBtn = $('themeToggleBtn'), repeatUntil = $('repeatUntil');
+        const copyDateInput = $('copyDateInput'), copyAddBtn = $('copyAddBtn'), copyChips = $('copyChips'), copyClearBtn = $('copyClearBtn');
+        const quadCheck = $('quadCheck'), quadImportantNotUrgent = $('quadImportantNotUrgent'), quadTip = $('quadTip'), repeatLabel = $('repeatLabel'), todoPanel = $('todoPanel'), todoList = $('todoList'), todoPanelCount = $('todoPanelCount');
+        const todoModal = $('todoModal'), todoModalContent = $('todoModalContent'), todoModalMeta = $('todoModalMeta'), todoDoneAllBtn = $('todoDoneAllBtn'), todoToggleDone = $('todoToggleDone'), todoEditBtn = $('todoEditBtn'), todoDeleteBtn = $('todoDeleteBtn'), todoCloseBtn = $('todoCloseBtn');
+        const todoEditModal = $('todoEditModal'), todoEditContent = $('todoEditContent'), todoEditStart = $('todoEditStart'), todoEditEnd = $('todoEditEnd'), todoEditCancel = $('todoEditCancel'), todoEditSave = $('todoEditSave');
+
+        function formatDateKey(y, m, d) { return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
+        function formatDateFromDate(date) { return formatDateKey(date.getFullYear(), date.getMonth() + 1, date.getDate()); }
+        function getTodayStr() { return formatDateFromDate(new Date()); }
+        function timeToMin(str) { const [h, m] = str.split(':').map(Number); return h * 60 + m; }
+        // 把 "9:00" / "09:00" / "9：00" / "09:00:00" 统一成 "HH:MM"，认不出来就返回 null
+        function normalizeTimeStr(v) {
+            if (typeof v !== 'string') return null;
+            const m = v.trim().match(/^(\d{1,2})[:：](\d{1,2})(?:[:：]\d{1,2})?$/);
+            if (!m) return null;
+            const h = Number(m[1]), mi = Number(m[2]);
+            if (!(h >= 0 && h <= 23 && mi >= 0 && mi <= 59)) return null;
+            return String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0');
+        }
+        function minToTime(min) {
+            const m = Math.max(0, Math.min(1439, Math.round(min)));
+            return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+        }
+        // 体检并修好已经存在的数据：时间格式、开始>=结束（修复成 10 分钟，让卡片重新可见可编辑）
+        function sanitizeData() {
+            let changed = false;
+            Object.keys(allTaskData).forEach(date => {
+                const arr = allTaskData[date];
+                if (!Array.isArray(arr)) { delete allTaskData[date]; changed = true; return; }
+                const kept = arr.filter(t => t && typeof t.content === 'string');
+                if (kept.length !== arr.length) changed = true;
+                kept.forEach(t => {
+                    const s = normalizeTimeStr(t.start), e = normalizeTimeStr(t.end);
+                    if (s) { if (s !== t.start) { t.start = s; changed = true; } }
+                    if (e) { if (e !== t.end) { t.end = e; changed = true; } }
+                    if (t.start && t.end && timeToMin(t.end) <= timeToMin(t.start)) {
+                        t.end = minToTime(timeToMin(t.start) + 10);
+                        changed = true;
+                    }
+                });
+                if (kept.length === 0) { delete allTaskData[date]; changed = true; }
+                else allTaskData[date] = kept;
+            });
+            // 待办：只修能确定的东西，日期坏掉的记录不删（宁可不显示，也不静默丢用户内容）
+            Object.keys(allTodoData).forEach(k => {
+                const t = allTodoData[k];
+                if (!t || typeof t.content !== 'string') { delete allTodoData[k]; changed = true; return; }
+                if (!t.done || typeof t.done !== 'object' || Array.isArray(t.done)) { t.done = {}; changed = true; }
+                const okDate = /^\d{4}-\d{2}-\d{2}$/.test(t.startDate || '') && /^\d{4}-\d{2}-\d{2}$/.test(t.endDate || '');
+                if (okDate && t.startDate > t.endDate) { const tmp = t.startDate; t.startDate = t.endDate; t.endDate = tmp; changed = true; }
+            });
+            return changed;
+        }
+        function dateStrToDate(str) { const p = str.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); }
+        function isInRange(y, m) { if (y < START_YEAR || y > END_YEAR) return false; if (y === START_YEAR && m < START_MONTH) return false; if (y === END_YEAR && m > END_MONTH) return false; return true; }
+        function esc(str) { return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+        function getTaskBarColor(item, viewDate) {
+            const today = getTodayStr();
+            if (viewDate < today) return '#8e8e93';
+            if (viewDate > today) return (item.colorMode === 'fixed' && item.color) ? item.color : '#34c759';
+            const nowMin = new Date().getHours() * 60 + new Date().getMinutes(), s = timeToMin(item.start), e = timeToMin(item.end);
+            if (nowMin >= e) return '#8e8e93';
+            if (item.colorMode === 'fixed' && item.color) return item.color;
+            if (nowMin >= s) return '#ff3b30';
+            const diff = s - nowMin;
+            if (diff <= 30) return '#ff9500';
+            if (diff <= 120) return '#ffcc00';
+            return '#34c759';
+        }
+
+        function refreshTaskColors() {
+            if (currentSelectDate !== getTodayStr()) return;
+            const list = allTaskData[currentSelectDate] || [], nowTotal = new Date().getHours() * 60 + new Date().getMinutes();
+            document.querySelectorAll('.task-item').forEach(el => {
+                const idx = Number(el.dataset.index), item = list[idx];
+                if (!item) return;
+                const c = getTaskBarColor(item, currentSelectDate);
+                if (el.style.borderLeftColor !== c) el.style.borderLeftColor = c;
+                const e = timeToMin(item.end);
+                if (e < nowTotal) el.classList.add('overtime'); else el.classList.remove('overtime');
+            });
+        }
+
+        function renderColorPicker(container, mode, color) {
+            container.innerHTML = '';
+            const auto = document.createElement('div'); auto.className = 'color-swatch auto-swatch' + (mode === 'auto' ? ' selected' : ''); auto.textContent = '自动';
+            auto.onclick = () => { editColorMode = 'auto'; editFixedColor = ''; renderColorPicker(container, 'auto', ''); };
+            container.appendChild(auto);
+            colorPool.forEach(c => {
+                const sw = document.createElement('div'); sw.className = 'color-swatch' + (mode === 'fixed' && color === c ? ' selected' : ''); sw.style.background = c;
+                sw.onclick = () => { editColorMode = 'fixed'; editFixedColor = c; renderColorPicker(container, 'fixed', c); };
+                container.appendChild(sw);
+            });
+        }
+
+        function genTodoId() { return 'todo_' + Date.now() + '_' + Math.floor(Math.random() * 100000); }
+        function eachDateBetween(startDate, endDate, fn) { let cur = dateStrToDate(startDate), end = dateStrToDate(endDate); while (cur <= end) { fn(formatDateFromDate(cur)); cur.setDate(cur.getDate() + 1); } }
+        
+        function getTodosForDate(dateStr) {
+            return Object.values(allTodoData).filter(t => {
+                if (!t) return false;
+                if (dateStr >= t.startDate && dateStr <= t.endDate) return true;
+                if (dateStr > t.endDate) return !(t.done && t.done[t.endDate]);
+                return false;
+            }).sort((a, b) => { if (a.endDate !== b.endDate) return a.endDate < b.endDate ? -1 : 1; return (a.createdAt || 0) - (b.createdAt || 0); });
+        }
+        // 「今天」对应的勾选位置：今天在待办区间内就用今天；超出区间就贴到最近的一端
+        function todoCheckKey(t) {
+            const today = getTodayStr();
+            if (!t || !t.startDate || !t.endDate) return today;
+            if (today < t.startDate) return t.startDate;
+            if (today > t.endDate) return t.endDate;
+            return today;
+        }
+        // 完成状态统一按「今天」算：不管你在翻哪一天，勾的就是今天这一下
+        function isTodoDoneOn(t, viewDate) { if (!t || !t.done || typeof t.done !== 'object') return false; return !!t.done[todoCheckKey(t)]; }
+        function getTodoBarColor(t, viewDate) {
+            if (isTodoDoneOn(t, viewDate)) return '#8e8e93';
+            const daysLeft = Math.round((dateStrToDate(t.endDate) - dateStrToDate(viewDate)) / 86400000);
+            if (daysLeft <= 0) return '#ff3b30'; if (daysLeft <= 2) return '#ff9500'; if (daysLeft <= 7) return '#ffcc00'; return '#34c759';
+        }
+        function formatDueLabel(endDate, viewDate) {
+            if (endDate === viewDate) return '今天截止';
+            const vd = dateStrToDate(viewDate); vd.setDate(vd.getDate() + 1);
+            if (endDate === formatDateFromDate(vd)) return '明天截止';
+            if (endDate < viewDate) return `已逾期 ${Math.round((dateStrToDate(viewDate) - dateStrToDate(endDate)) / 86400000)} 天`;
+            const p = endDate.split('-');
+            if (parseInt(p[0]) === new Date().getFullYear()) return `截止 ${p[1]}/${p[2]}`;
+            return `截止 ${p[0]}/${p[1]}/${p[2]}`;
+        }
+        function isDueUrgent(endDate, viewDate) {
+            if (endDate <= viewDate) return true;
+            const vd = dateStrToDate(viewDate); vd.setDate(vd.getDate() + 1); return endDate === formatDateFromDate(vd);
+        }
+
+        function renderTodos() {
+            if (!todoPanel || !todoList) return;
+            const todos = getTodosForDate(currentSelectDate);
+            if (todos.length === 0) { todoPanel.style.display = 'none'; todoList.innerHTML = ''; return; }
+            todoPanel.style.display = 'block'; todoList.innerHTML = '';
+            let undone = 0;
+            todos.forEach(t => {
+                const done = isTodoDoneOn(t, currentSelectDate); if (!done) undone++;
+                const div = document.createElement('div'); div.className = 'todo-item' + (done ? ' done' : ''); div.style.borderLeftColor = getTodoBarColor(t, currentSelectDate);
+                div.innerHTML = `<span class="todo-check">${done ? '✓' : ''}</span><span class="todo-text">${esc((t.content.split('\n')[0] || '').trim())}</span><span class="todo-due ${isDueUrgent(t.endDate, currentSelectDate) && !done ? 'urgent' : ''}">${formatDueLabel(t.endDate, currentSelectDate)}</span>`;
+                div.onclick = () => openTodoModal(t.id); todoList.appendChild(div);
+            });
+            todoPanelCount.textContent = `${undone} / ${todos.length} 未完成`;
+        }
+
+        function openTodoModal(id) { const t = allTodoData[id]; if (!t) return; currentTodoId = id; refreshTodoModal(); todoModal.style.display = 'flex'; }
+        function refreshTodoModal() {
+            const t = allTodoData[currentTodoId]; if (!t) { todoModal.style.display = 'none'; return; }
+            const isOverdue = currentSelectDate > t.endDate, done = isTodoDoneOn(t, currentSelectDate);
+            todoModalContent.textContent = t.content;
+            todoModalMeta.innerHTML = `日期范围：${t.startDate} ~ ${t.endDate}<br>当前查看：${currentSelectDate}${isOverdue ? '　<span class="overdue-tag">（逾期）</span>' : ''}　${done ? '已完成' : '未完成'}<br><span class="due-strong">${formatDueLabel(t.endDate, currentSelectDate)}</span>`;
+            todoToggleDone.textContent = done ? '取消完成' : '标记完成'; todoToggleDone.style.background = done ? '#ff9500' : '#34c759'; todoToggleDone.style.color = '#000';
+            let allDone = true; eachDateBetween(t.startDate, t.endDate, d => { if (!t.done || !t.done[d]) allDone = false; });
+            todoDoneAllBtn.textContent = allDone ? '取消全部完成' : '完成所有'; todoDoneAllBtn.style.background = allDone ? '#ff9500' : '#5856d6'; todoDoneAllBtn.style.color = '#fff';
+        }
+        function closeTodoModal() { todoModal.style.display = 'none'; currentTodoId = null; }
+        function toggleTodoDone() {
+            const t = allTodoData[currentTodoId]; if (!t) return; if (!t.done || typeof t.done !== 'object') t.done = {};
+            const key = todoCheckKey(t);   // 永远记在「今天」，跟你正在看哪一天无关
+            if (t.done[key]) delete t.done[key]; else t.done[key] = true;
+            saveTodoStorage(); refreshTodoModal(); renderTodos(); updateDateDots();
+        }
+        function toggleTodoDoneAll() {
+            const t = allTodoData[currentTodoId]; if (!t) return; if (!t.done || typeof t.done !== 'object') t.done = {};
+            let allDone = true; eachDateBetween(t.startDate, t.endDate, d => { if (!t.done[d]) allDone = false; });
+            if (allDone) eachDateBetween(t.startDate, t.endDate, d => { delete t.done[d]; }); else eachDateBetween(t.startDate, t.endDate, d => { t.done[d] = true; });
+            saveTodoStorage(); refreshTodoModal(); renderTodos(); updateDateDots();
+        }
+        function deleteTodo() { if (!confirm('⚠️ 确定删除这条待办吗？\n\n删除后【所有日期】的小框都会消失，且不可恢复。')) return; delete allTodoData[currentTodoId]; saveTodoStorage(); closeTodoModal(); renderTodos(); updateDateDots(); }
+        function openTodoEditModal() { const t = allTodoData[currentTodoId]; if (!t) return; todoEditContent.value = t.content; todoEditStart.value = t.startDate; todoEditEnd.value = t.endDate; todoEditModal.style.display = 'flex'; }
+        function closeTodoEditModal() { todoEditModal.style.display = 'none'; }
+        function saveTodoEdit() {
+            const t = allTodoData[currentTodoId]; if (!t) return; const txt = todoEditContent.value.trim(), sd = todoEditStart.value, ed = todoEditEnd.value;
+            if (!txt) { alert('内容不能为空'); return; } if (!sd || !ed) { alert('请填写开始日期和截止日期'); return; }
+            if (sd > ed) { alert('截止日期不能早于开始日期'); return; } if (sd < MIN_DATE || ed > MAX_DATE) { alert(`日期超出范围（${MIN_DATE} ~ ${MAX_DATE}）`); return; }
+            t.content = txt; t.startDate = sd; t.endDate = ed; saveTodoStorage(); closeTodoEditModal(); refreshTodoModal(); renderTodos(); updateDateDots();
+        }
+
+        function updateQuadUI() {
+            const on = quadImportantNotUrgent.checked;
+            quadCheck.classList.toggle('on', on); startTime.disabled = on; endTime.disabled = on; startTime.style.opacity = on ? '0.35' : '1'; endTime.style.opacity = on ? '0.35' : '1';
+            addBtn.textContent = on ? '添加待办' : '添加日程'; repeatLabel.textContent = on ? '待办截止日期（留空只显示当天）' : '重复截止日期（留空只添加一天）';
+            quadTip.textContent = on ? '已开启：无需填写时间，可在小框中标记完成。' : '勾选后无需填写时间，可在小框中标记完成。';
+        }
+
+        const TASK_LINE_HEIGHT = 1.15, TASK_PADDING_Y = 4, TASK_FONT_MAX = 16, TASK_FONT_MIN = 7, MIN_VISIBLE_CHARS = 7, MIN_SUB_LINES = 1, ROW_GAP = 3;
+        function planTaskLayout(heightPx, widthPx, hasSubtitle) {
+            const availH = heightPx - TASK_PADDING_Y - 1; if (availH <= 0) return { layout: 'none', title: 0 };
+            const availTextW = Math.max(28, widthPx - 3 - 12), maxByWidth = availTextW / MIN_VISIBLE_CHARS, startFont = Math.max(TASK_FONT_MIN, Math.min(TASK_FONT_MAX, maxByWidth));
+            if (hasSubtitle) { for (let t = startFont; t >= TASK_FONT_MIN; t -= 0.5) { const titleH = t * TASK_LINE_HEIGHT, infoFont = Math.max(t - 2, 5), infoH = infoFont * TASK_LINE_HEIGHT, minNeed = titleH + ROW_GAP + infoH + ROW_GAP + infoH + 1; if (minNeed <= availH) { const subAvail = availH - titleH - ROW_GAP - infoH - ROW_GAP; return { layout: 'three', title: t, info: infoFont, subLines: Math.max(MIN_SUB_LINES, Math.floor(subAvail / infoH)) }; } } }
+            for (let t = startFont; t >= TASK_FONT_MIN; t -= 0.5) { const titleH = t * TASK_LINE_HEIGHT, infoFont = Math.max(t - 2, 5), infoH = infoFont * TASK_LINE_HEIGHT; if (titleH + 1 + infoH + 1 <= availH) return { layout: 'two', title: t, info: infoFont }; }
+            for (let t = startFont; t >= TASK_FONT_MIN; t -= 0.5) if (t * TASK_LINE_HEIGHT + 1 <= availH) return { layout: 'one', title: t }; return { layout: 'one', title: TASK_FONT_MIN };
+        }
+
+        function initTheme() { if (localStorage.getItem('scheduleTheme') === 'light') document.body.classList.add('light-mode'); }
+        function toggleTheme() { document.body.classList.toggle('light-mode'); localStorage.setItem('scheduleTheme', document.body.classList.contains('light-mode') ? 'light' : 'dark'); }
+        function buildHourAxis() { hourAxis.innerHTML = ''; for (let t = 0; t < 1440; t += 10) { const h = Math.floor(t / 60), m = t % 60, top = t * MINUTE_HEIGHT; hourAxis.innerHTML += `<div class="tick-mark ${m === 0 ? 'major' : ''}" style="top:${top}px"></div>`; if (m === 0) hourAxis.innerHTML += `<div class="tick-label" style="top:${top}px">${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</div>`; } }
+        function updateNowLine() {
+            if (currentSelectDate !== getTodayStr()) { nowLine.style.display = 'none'; return; }
+            const now = new Date(), h = now.getHours(), m = Math.floor(now.getMinutes() / 10) * 10;
+            nowLine.style.top = Math.min(Math.max(h * HOUR_HEIGHT + m * MINUTE_HEIGHT, 0), DAY_HEIGHT - 2) + 'px'; nowLine.style.display = 'block'; refreshTaskColors();
+        }
+        function initYearMonthSelect() { for (let y = START_YEAR; y <= END_YEAR; y++) yearSel.innerHTML += `<option value="${y}">${y}年</option>`; for (let m = 1; m <= 12; m++) monthSel.innerHTML += `<option value="${m}">${m}月</option>`; }
+        function scrollToDate(dateStr) { const el = Array.from(dateScroll.children).find(el => el.dataset.date === dateStr); if (el) dateScroll.scrollTo({ left: Math.max(0, el.offsetLeft - (dateScroll.clientWidth - el.offsetWidth) / 2), behavior: 'smooth' }); }
+        function createDateList() {
+            dateScroll.innerHTML = ''; const today = new Date(), todayStr = formatDateFromDate(today); const weekArr = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+            let cur = new Date(START_YEAR, START_MONTH - 1, START_DAY), end = new Date(END_YEAR, END_MONTH - 1, END_DAY);
+            while (cur.getTime() <= end.getTime()) {
+                const d = formatDateFromDate(cur), dom = document.createElement('div');
+                dom.className = 'date-item'; dom.dataset.date = d; dom.dataset.month = cur.getFullYear() + '年' + (cur.getMonth() + 1) + '月'; dom.dataset.y = cur.getFullYear(); dom.dataset.m = cur.getMonth() + 1;
+                dom.innerHTML = `<div class="day-text">${weekArr[cur.getDay()]}</div><div class="num-text">${cur.getDate()}</div>`;
+                if (d === todayStr) dom.classList.add('today-mark'); dom.onclick = () => switchDate(d); dateScroll.appendChild(dom); cur.setDate(cur.getDate() + 1);
+            }
+            switchDate(todayStr); scrollToDate(todayStr); yearSel.value = today.getFullYear(); monthSel.value = today.getMonth() + 1; updateDateDots();
+        }
+        function switchDate(date) {
+            currentSelectDate = date;
+            const target = Array.from(document.querySelectorAll('.date-item')).find(el => el.dataset.date === date);
+            if (!target) {
+                const y = parseInt(date.split('-')[0]), m = parseInt(date.split('-')[1]); if (!isNaN(y) && !isNaN(m)) { yearSel.value = y; monthSel.value = m; monthShow.textContent = y + '年' + m + '月'; }
+                taskList.innerHTML = '<div class="empty-tip">该日期不在日程表范围内</div>'; document.querySelectorAll('.date-item').forEach(el => el.classList.remove('active')); nowLine.style.display = 'none'; renderTodos(); return;
+            }
+            monthShow.textContent = target.dataset.month; yearSel.value = target.dataset.y; monthSel.value = target.dataset.m;
+            document.querySelectorAll('.date-item').forEach(el => el.classList.toggle('active', el.dataset.date === date));
+            renderTask(); updateNowLine();
+        }
+        let monthScrollRaf = null;
+        function updateMonthByScroll() {
+            const items = dateScroll.children; if (!items.length) return;
+            const scrollRect = dateScroll.getBoundingClientRect(), centerX = scrollRect.left + scrollRect.width / 2;
+            let target = null;
+            for (let i = 0; i < items.length; i++) { const r = items[i].getBoundingClientRect(); if (centerX >= r.left && centerX <= r.right) { target = items[i]; break; } }
+            if (!target) target = centerX < items[0].getBoundingClientRect().left ? items[0] : items[items.length - 1];
+            if (target && target.dataset.month && monthShow.textContent !== target.dataset.month) monthShow.textContent = target.dataset.month;
+        }
+        dateScroll.addEventListener('scroll', () => { if (monthScrollRaf) return; monthScrollRaf = requestAnimationFrame(() => { monthScrollRaf = null; updateMonthByScroll(); }); }, { passive: true });
+
+        function jumpYM() {
+            const y = Number(yearSel.value), m = Number(monthSel.value);
+            if (!isInRange(y, m)) { alert('所选年月超出日程表范围'); return; }
+            const target = formatDateKey(y, m, 1);
+            const el = Array.from(document.querySelectorAll('.date-item')).find(el => el.dataset.date === target);
+            if (!el) { alert('该日期不在日程表列表中'); return; }
+            switchDate(target); scrollToDate(target);
+        }
+        function backToToday() {
+            const str = formatDateFromDate(new Date());
+            if (!Array.from(document.querySelectorAll('.date-item')).some(el => el.dataset.date === str)) { alert('今天不在日程表范围内'); return; }
+            switchDate(str); scrollToDate(str); yearSel.value = new Date().getFullYear(); monthSel.value = new Date().getMonth() + 1;
+        }
+        function updateDateDots() {
+            document.querySelectorAll('.date-item').forEach(el => {
+                const date = el.dataset.date, tasks = allTaskData[date] || [], todos = getTodosForDate(date);
+                if (tasks.length > 0 || todos.length > 0) el.classList.add('has-dot'); else el.classList.remove('has-dot');
+            });
+        }
+        function renderTask() {
+            taskList.innerHTML = ''; renderTodos();
+            const nowTotal = new Date().getHours() * 60 + new Date().getMinutes(), todayStr = getTodayStr();
+            nowLine.style.display = currentSelectDate === todayStr ? 'block' : 'none';
+            const containerWidth = taskList.clientWidth || 300;
+
+            let list = allTaskData[currentSelectDate] || [];
+            list.sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+            // 只排序内存里的数组：单纯翻日期不该写盘、也不该触发一次云端同步，
+            // 更不该把没有日程的日期写成空数组塞进数据里。
+            if (list.length) allTaskData[currentSelectDate] = list;
+
+            if (list.length === 0) { taskList.innerHTML = '<div class="empty-tip">今日暂无日程</div>'; updateDateDots(); return; }
+
+            const groups = []; let i = 0;
+            while (i < list.length) {
+                const group = [list[i]]; let j = i + 1, groupMaxEnd = timeToMin(list[i].end);
+                while (j < list.length && timeToMin(list[j].start) < groupMaxEnd) {
+                    group.push(list[j]);
+                    if (timeToMin(list[j].end) > groupMaxEnd) groupMaxEnd = timeToMin(list[j].end);
+                    j++;
+                }
+                groups.push(group); i = j;
+            }
+
+            groups.forEach((group) => {
+                const count = group.length, widthPercent = 100 / count;
+                group.forEach((item, idx) => {
+                    const s = timeToMin(item.start), e = timeToMin(item.end);
+                    const top = (s / 1440) * DAY_HEIGHT, height = ((e - s) / 1440) * DAY_HEIGHT;
+                    let cardWidthPx = count === 1 ? containerWidth - 10 : (containerWidth / count) - (10 / count);
+
+                    const div = document.createElement('div');
+                    div.className = 'task-item';
+                    if (currentSelectDate < todayStr || (currentSelectDate === todayStr && e < nowTotal)) div.classList.add('overtime');
+
+                    const leftPercent = (idx / count) * 100, w = count === 1 ? 'calc(100% - 10px)' : `calc(${widthPercent}% - ${10 / count}px)`;
+                    div.style.left = count === 1 ? '0' : leftPercent + '%';
+                    div.style.width = w; div.style.top = top + 'px'; div.style.height = height + 'px';
+                    div.style.borderLeftColor = getTaskBarColor(item, currentSelectDate);
+
+                    const originalIndex = list.indexOf(item); div.dataset.index = originalIndex;
+                    let badge = count > 1 ? `<span style="position:absolute;top:1px;right:2px;background:#ff3b30;color:#fff;border-radius:8px;padding:0 5px;font-size:9px;font-weight:bold;line-height:14px;z-index:10;">×${count}</span>` : '';
+
+                    const lines = item.content.split('\n'), firstLine = (lines[0] || '').trim();
+                    const subText = lines.slice(1).join(' ').trim(), timeText = `${item.start}~${item.end}`;
+                    const plan = planTaskLayout(height, cardWidthPx, subText.length > 0);
+
+                    let bodyHtml = '';
+                    if (plan.layout === 'three') {
+                        bodyHtml = `<div class="task-title" style="font-size:${plan.title}px;">${esc(firstLine)}</div><div class="task-time" style="font-size:${plan.info}px;">${esc(timeText)}</div><div class="task-sub" style="font-size:${plan.info}px;-webkit-line-clamp:${plan.subLines};">${esc(subText)}</div>`;
+                    } else if (plan.layout === 'two') {
+                        bodyHtml = `<div class="task-title" style="font-size:${plan.title}px;">${esc(firstLine)}</div><div class="task-info" style="font-size:${plan.info}px;">${esc(subText ? `${timeText} ${subText}` : timeText)}</div>`;
+                    } else {
+                        bodyHtml = `<div class="task-title" style="font-size:${plan.title}px;">${esc(firstLine)}</div>`;
+                    }
+
+                    div.innerHTML = `${badge}${bodyHtml}`;
+                    div.onclick = () => openEdit(originalIndex);
+                    taskList.appendChild(div);
+                });
+            });
+            updateDateDots();
+        }
+
+        function openEdit(idx) {
+            editTargetIndex = idx; editTargetDate = currentSelectDate;
+            const info = allTaskData[currentSelectDate][idx]; if (!info) return;
+            editStart.value = info.start; editEnd.value = info.end; editContent.value = info.content;
+            editColorMode = (info.colorMode === 'fixed' && info.color) ? 'fixed' : 'auto';
+            editFixedColor = (info.colorMode === 'fixed' && info.color) ? info.color : '';
+            renderColorPicker(editColorPicker, editColorMode, editFixedColor);
+            moveDate.value = ''; copyDateInput.value = ''; copyTargets = []; renderCopyChips(); editModal.style.display = 'flex';
+        }
+        function closeModal() {
+            editModal.style.display = 'none'; editTargetIndex = null; editTargetDate = '';
+            moveDate.value = ''; copyDateInput.value = ''; copyTargets = []; renderCopyChips();
+        }
+        function saveEdit() {
+            const s = editStart.value, e = editEnd.value, txt = editContent.value.trim();
+            if (!s || !e || !txt) { alert('时间和内容不能为空'); return; }
+            if (timeToMin(s) >= timeToMin(e)) { alert('结束时间不能早于开始时间'); return; }
+            const old = allTaskData[editTargetDate][editTargetIndex], newTask = { start: s, end: e, content: txt };
+            if (editColorMode === 'fixed' && editFixedColor) { newTask.colorMode = 'fixed'; newTask.color = editFixedColor; }
+            else { newTask.colorMode = 'auto'; newTask.color = old.color || ''; }
+            allTaskData[editTargetDate][editTargetIndex] = newTask;
+            saveStorage(); closeModal(); renderTask();
+        }
+        function deleteCurrentTask() {
+            if (editTargetIndex === null || !editTargetDate) return;
+            if (!confirm('确定删除这条日程？')) return;
+            allTaskData[editTargetDate].splice(editTargetIndex, 1);
+            saveStorage(); closeModal(); renderTask(); updateDateDots();
+        }
+
+        // ---------- 日程 ↔ 待办 互转 ----------
+        function clampDateIntoRange(d, sd, ed) {
+            if (sd && d < sd) return sd;
+            if (ed && d > ed) return ed;
+            return d;
+        }
+        // 日程 → 待办：从时间轴移除，进到同一天的待办面板
+        function taskToTodoByIndex(idx, date, contentOverride) {
+            const list = allTaskData[date];
+            const t = list ? list[idx] : null;
+            if (!t) return false;
+            const content = String(contentOverride || t.content).trim() || t.content;
+            if (!confirm(`转为待办？\n${t.start}~${t.end}  ${content}\n\n会从时间轴移除，进到 ${date} 的待办里。`)) return false;
+            list.splice(idx, 1);
+            if (!list.length) delete allTaskData[date];
+            pushTodoItem(date, date, content);
+            saveStorage(); saveTodoStorage();
+            return true;
+        }
+        // 待办 → 日程：默认放在今天（超范围就贴到最近的一端），09:00~10:00，转完可以直接改时间
+        function todoToTaskById(id) {
+            const t = allTodoData[id];
+            if (!t) return null;
+            const date = clampDateIntoRange(getTodayStr(), t.startDate, t.endDate);
+            if (!confirm(`转为日程？\n${t.content}\n\n将放到 ${date} 09:00~10:00，转完可以直接改时间。`)) return null;
+            delete allTodoData[id];
+            if (!allTaskData[date]) allTaskData[date] = [];
+            allTaskData[date].push({ start: '09:00', end: '10:00', content: t.content, colorMode: 'auto', color: '' });
+            allTaskData[date].sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+            const index = allTaskData[date].findIndex(x => x.start === '09:00' && x.end === '10:00' && x.content === t.content);
+            saveStorage(); saveTodoStorage();
+            return { date: date, index: index };
+        }
+        function isValidTargetDate(d) { return /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= MIN_DATE && d <= MAX_DATE; }
+        function renderCopyChips() {
+            copyChips.innerHTML = '';
+            copyTargets.forEach(d => {
+                const chip = document.createElement('span'); chip.className = 'copy-chip';
+                chip.innerHTML = `${d}<span class="chip-x" title="移除">×</span>`;
+                chip.querySelector('.chip-x').onclick = () => { copyTargets = copyTargets.filter(x => x !== d); renderCopyChips(); };
+                copyChips.appendChild(chip);
+            });
+        }
+        function addCopyTarget() {
+            const d = copyDateInput.value.trim();
+            if (!d) { alert('请先选择日期'); return; }
+            if (!isValidTargetDate(d)) { alert('日期超出范围'); return; }
+            if (d === editTargetDate) { alert('不能复制到当前日期本身'); return; }
+            if (copyTargets.includes(d)) { alert('该日期已在列表中'); return; }
+            copyTargets.push(d); copyTargets.sort(); copyDateInput.value = ''; renderCopyChips();
+        }
+        function clearCopyTargets() { copyTargets = []; renderCopyChips(); }
+        function moveTask() {
+            if (editTargetIndex === null || !editTargetDate) return;
+            const s = editStart.value, e = editEnd.value, txt = editContent.value.trim();
+            if (!s || !e || !txt) { alert('时间和内容不能为空'); return; }
+            if (timeToMin(s) >= timeToMin(e)) { alert('结束时间不能早于开始时间'); return; }
+            const targetDate = moveDate.value.trim();
+            if (!targetDate) { alert('请先选择目标日期'); return; }
+            if (!isValidTargetDate(targetDate)) { alert('目标日期超出范围'); return; }
+            if (targetDate === editTargetDate) { alert('目标日期与当前日期相同，请选择其他日期'); return; }
+            const orig = allTaskData[editTargetDate][editTargetIndex]; if (!orig) return;
+
+            const newTask = {
+                start: s, end: e, content: txt,
+                colorMode: editColorMode === 'fixed' && editFixedColor ? 'fixed' : (orig.colorMode || 'auto'),
+                color: editColorMode === 'fixed' && editFixedColor ? editFixedColor : (orig.color || '')
+            };
+            if (!allTaskData[targetDate]) allTaskData[targetDate] = [];
+            if (allTaskData[targetDate].some(t => t.start === s && t.end === e && t.content === txt) && !confirm('目标日期已有完全相同的日程，是否仍要迁移？')) return;
+            allTaskData[editTargetDate].splice(editTargetIndex, 1);
+            allTaskData[targetDate].push(newTask);
+            allTaskData[targetDate].sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+            saveStorage(); closeModal(); renderTask(); updateDateDots(); alert('✅ 已迁移到 ' + targetDate);
+        }
+        function copyTaskMulti() {
+            if (editTargetIndex === null || !editTargetDate) return;
+            if (copyTargets.length === 0) { alert('请先添加至少一个目标日期'); return; }
+            const s = editStart.value, e = editEnd.value, txt = editContent.value.trim();
+            if (!s || !e || !txt) { alert('时间和内容不能为空'); return; }
+            if (timeToMin(s) >= timeToMin(e)) { alert('结束时间不能早于开始时间'); return; }
+            const orig = allTaskData[editTargetDate][editTargetIndex]; if (!orig) return;
+
+            const dupDates = [];
+            copyTargets.forEach(d => {
+                if (!allTaskData[d]) allTaskData[d] = [];
+                if (allTaskData[d].some(t => t.start === s && t.end === e && t.content === txt)) dupDates.push(d);
+            });
+            if (dupDates.length > 0 && !confirm('以下日期已有完全相同的日程：\n' + dupDates.join('\n') + '\n是否仍要复制？')) return;
+
+            let count = 0;
+            copyTargets.forEach(d => {
+                allTaskData[d].push({
+                    start: s, end: e, content: txt,
+                    colorMode: editColorMode === 'fixed' && editFixedColor ? 'fixed' : (orig.colorMode || 'auto'),
+                    color: editColorMode === 'fixed' && editFixedColor ? editFixedColor : (orig.color || '')
+                });
+                allTaskData[d].sort((a, b) => timeToMin(a.start) - timeToMin(b.start)); count++;
+            });
+            saveStorage(); closeModal(); renderTask(); updateDateDots(); alert('✅ 已复制到 ' + count + ' 个日期');
+        }
+        function addTask() {
+            const text = taskInput.value.trim();
+            if (!text) { alert('请填写日程内容'); return; }
+            const repeatVal = repeatUntil.value.trim(), startDate = currentSelectDate, endDate = repeatVal || currentSelectDate;
+            if (endDate < startDate) { alert('截止日期不能早于当前日期'); return; }
+            if (endDate > MAX_DATE) { alert(`截止日期超出范围（${MAX_DATE}）`); return; }
+            if (startDate < MIN_DATE) { alert(`起始日期不能早于${MIN_DATE}`); return; }
+
+            const sTime = startTime.value, eTime = endTime.value;
+            // 勾了「重要不紧急」，或者压根没说时间段 → 都按待办处理
+            if (!quadImportantNotUrgent.checked && (!sTime || !eTime)) {
+                if (!confirm('没有填写时间段，作为待办加入吗？\n\n待办只在左侧面板显示，不占时间轴。')) return;
+            }
+            if (quadImportantNotUrgent.checked || !sTime || !eTime) {
+                const id = genTodoId();
+                allTodoData[id] = {
+                    id: id, content: text, startDate: startDate, endDate: endDate,
+                    color: colorPool[colorIndex++ % colorPool.length], done: {}, createdAt: Date.now()
+                };
+                saveTodoStorage(); taskInput.value = ''; repeatUntil.value = '';
+                quadImportantNotUrgent.checked = false; updateQuadUI(); renderTodos(); updateDateDots();
+                alert(`已创建待办，将显示在 ${startDate} ~ ${endDate} 中。`);
+                return;
+            }
+            if (timeToMin(sTime) >= timeToMin(eTime)) { alert('结束时间必须晚于开始时间'); return; }
+
+            let cur = dateStrToDate(startDate), end = dateStrToDate(endDate), added = 0;
+            while (cur <= end) {
+                const d = formatDateFromDate(cur);
+                if (!allTaskData[d]) allTaskData[d] = [];
+                allTaskData[d].push({ start: sTime, end: eTime, content: text, colorMode: 'auto', color: '' });
+                added++; cur.setDate(cur.getDate() + 1);
+            }
+            startTime.value = ''; endTime.value = ''; taskInput.value = ''; repeatUntil.value = '';
+            saveStorage(); renderTask(); alert(`✅ 已为 ${startDate} 至 ${endDate} 共 ${added} 天添加日程`);
+        }
+
+        function searchTasks() {
+            const keyword = document.getElementById('searchInput').value.trim();
+            if (!keyword) { alert('请输入搜索关键词'); return; }
+            const kw = keyword.toLowerCase();
+            const results = [];
+            for (const [date, tasks] of Object.entries(allTaskData)) {
+                for (let idx = 0; idx < tasks.length; idx++) {
+                    const task = tasks[idx];
+                    if (task.content.toLowerCase().includes(kw)) {
+                        results.push({ date, idx, task });
+                    }
+                }
+            }
+            Object.values(allTodoData).forEach(t => {
+                if (t.content.toLowerCase().includes(kw)) {
+                    results.push({ date: t.startDate, idx: -1, task: t, isTodo: true });
+                }
+            });
+
+            const modal = document.getElementById('searchResultModal');
+            const list = document.getElementById('searchResultList');
+            list.innerHTML = '';
+            if (results.length === 0) {
+                list.innerHTML = '<div class="search-empty">未找到包含关键词的日程</div>';
+            } else {
+                results.forEach(r => {
+                    const div = document.createElement('div');
+                    div.className = 'search-result-item';
+                    const firstLine = r.task.content.split('\n')[0] || r.task.content;
+                    const timeLabel = r.isTodo ? `待办 截止 ${r.task.endDate}` : `${r.task.start} ~ ${r.task.end}`;
+                    div.innerHTML = `
+                        <div>
+                            <span class="sr-date">${r.date}</span>
+                            <span class="sr-time">${timeLabel}</span>
+                        </div>
+                        <div class="sr-content">${esc(firstLine)}</div>
+                    `;
+                    div.addEventListener('click', () => {
+                        modal.style.display = 'none';
+                        switchDate(r.date);
+                        scrollToDate(r.date);   // 日期条跟着滚到那一天
+                        if (r.idx >= 0) {
+                            setTimeout(() => {
+                                const items = document.querySelectorAll('.task-item');
+                                for (let el of items) {
+                                    if (el.dataset.index == r.idx) {
+                                        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                                        el.style.border = '2px solid #ffcc00';
+                                        setTimeout(() => el.style.border = '', 3000);
+                                        break;
+                                    }
+                                }
+                            }, 100);
+                        }
+                    });
+                    list.appendChild(div);
+                });
+            }
+            modal.style.display = 'flex';
+        }
+
+        function clearSearch() {
+            document.getElementById('searchInput').value = '';
+            document.getElementById('searchResultModal').style.display = 'none';
+        }
+
+        // 全览：年 → 月 → 天 逐级展开
+        let ovSel = { year: null, month: null };
+        function ovCollect() {
+            const byDate = {}, byMonth = {}, byYear = {};
+            Object.keys(allTaskData).forEach(d => {
+                const arr = allTaskData[d];
+                const n = Array.isArray(arr) ? arr.length : 0;
+                if (!n || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+                byDate[d] = n;
+                const y = d.slice(0, 4), m = d.slice(0, 7);
+                byYear[y] = byYear[y] || { days: 0, count: 0 }; byYear[y].days++; byYear[y].count += n;
+                byMonth[m] = byMonth[m] || { days: 0, count: 0 }; byMonth[m].days++; byMonth[m].count += n;
+            });
+            return { byDate, byMonth, byYear };
+        }
+        function ovExpand(year, month) {
+            ovSel = { year, month };
+            renderOverview();
+        }
+        function renderOverview() {
+            const list = $('ovList'), stats = $('ovStats');
+            if (!list || !stats) return;
+            const { byDate, byMonth, byYear } = ovCollect();
+            const dayTotal = Object.keys(byDate).length;
+            const taskTotal = Object.values(byDate).reduce((a, b) => a + b, 0);
+            stats.textContent = dayTotal ? `${dayTotal} 天 · ${taskTotal} 条日程` : '暂无日程';
+
+            const years = Object.keys(byYear).sort();
+            list.innerHTML = '';
+            if (!years.length) { list.innerHTML = '<div class="ov-empty">暂无任何日程</div>'; return; }
+            if (ovSel.year && !byYear[ovSel.year]) { ovSel = { year: null, month: null }; }
+            const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+
+            years.forEach(y => {
+                const info = byYear[y];
+                const openY = ovSel.year === y;
+                const yRow = document.createElement('div');
+                yRow.className = 'ov-year';
+                yRow.innerHTML = `<span class="ov-name">${y} 年</span>
+                    <span class="ov-meta"><span>${info.days} 天 · ${info.count} 条</span><span class="ov-caret">${openY ? '▾' : '▸'}</span></span>`;
+                yRow.onclick = () => ovExpand(openY ? null : y, null);
+                list.appendChild(yRow);
+                if (!openY) return;
+
+                Object.keys(byMonth).filter(m => m.startsWith(y + '-')).sort().forEach(m => {
+                    const mi = byMonth[m];
+                    const openM = ovSel.month === m;
+                    const mRow = document.createElement('div');
+                    mRow.className = 'ov-month';
+                    mRow.innerHTML = `<span>${Number(m.slice(5, 7))} 月</span>
+                        <span class="ov-meta"><span>${mi.days} 天 · ${mi.count} 条</span><span class="ov-caret">${openM ? '▾' : '▸'}</span></span>`;
+                    mRow.onclick = () => ovExpand(y, openM ? null : m);
+                    list.appendChild(mRow);
+                    if (!openM) return;
+
+                    Object.keys(byDate).filter(d => d.startsWith(m + '-')).sort().forEach(d => {
+                        const wd = weekdays[dateStrToDate(d).getDay()];
+                        const todoN = getTodosForDate(d).length;
+                        const dRow = document.createElement('div');
+                        dRow.className = 'ov-day';
+                        dRow.innerHTML = `<span class="ov-date">${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}</span>
+                            <span class="ov-weekday">周${wd}${todoN ? ` · 待办 ${todoN}` : ''}</span>
+                            <span class="ov-count">${byDate[d]}</span>`;
+                        dRow.onclick = () => {
+                            $('overviewModal').style.display = 'none';
+                            switchDate(d);
+                            scrollToDate(d);   // 日期条也跟着滚过去
+                        };
+                        list.appendChild(dRow);
+                    });
+                });
+            });
+        }
+
+        function openOverview() {
+            renderOverview();
+            $('overviewModal').style.display = 'flex';
+        }
+
+        function exportData() {
+            const cleanData = {};
+            Object.keys(allTaskData).forEach(date => {
+                cleanData[date] = allTaskData[date].map(item => {
+                    const copy = { start: item.start, end: item.end, content: item.content };
+                    if (item.colorMode === 'fixed' && item.color) { copy.colorMode = 'fixed'; copy.color = item.color; }
+                    return copy;
+                });
+            });
+            const payload = Object.assign({}, cleanData);
+            if (Object.keys(allTodoData).length > 0) payload['__todo__'] = allTodoData;
+            const json = JSON.stringify(payload, null, 2), fileName = `日程备份_${formatDateFromDate(new Date())}.json`;
+            if (window.plus) {
+                plus.io.requestFileSystem(plus.io.PUBLIC_DOWNLOADS, fs => {
+                    fs.root.getFile(fileName, { create: true }, entry => {
+                        entry.createWriter(writer => { writer.onwrite = () => { plus.runtime.openFile(entry.toURL()); }; writer.write(json); });
+                    });
+                });
+            } else {
+                const blob = new Blob([json], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+                a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+                alert('✅ 备份下载完成');
+            }
+        }
+        function mergeImportedData(imported) {
+            if (!imported || typeof imported !== 'object' || Array.isArray(imported)) throw new Error('数据格式不正确');
+            let dayCount = 0, addedCount = 0, skipCount = 0, todoAdded = 0, invalidCount = 0;
+            const todoBlock = imported['__todo__'];
+            if (todoBlock && typeof todoBlock === 'object' && !Array.isArray(todoBlock)) {
+                Object.keys(todoBlock).forEach(oldId => {
+                    const t = todoBlock[oldId];
+                    if (!t || typeof t.content !== 'string' || !t.content.trim()) { invalidCount++; return; }
+                    const sd = String(t.startDate || ''), ed = String(t.endDate || '');
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd) || !/^\d{4}-\d{2}-\d{2}$/.test(ed)) { invalidCount++; return; }
+                    if (sd > ed || sd < MIN_DATE || ed > MAX_DATE) { invalidCount++; return; }
+                    if (Object.values(allTodoData).some(x => x.content === t.content && x.startDate === sd && x.endDate === ed)) { skipCount++; return; }
+                    const newId = genTodoId();
+                    allTodoData[newId] = { id: newId, content: t.content, startDate: sd, endDate: ed, color: t.color || colorPool[(colorIndex++) % colorPool.length], done: (t.done && typeof t.done === 'object' && !Array.isArray(t.done)) ? t.done : {}, createdAt: t.createdAt || Date.now() };
+                    todoAdded++;
+                });
+                saveTodoStorage();
+            }
+            Object.keys(imported).forEach(date => {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Array.isArray(imported[date])) return;
+                // 超出日程表范围的日期导进来也看不见，直接算不合格，并告诉用户跳过了几条
+                if (!isValidTargetDate(date)) { invalidCount += imported[date].length; return; }
+                if (!allTaskData[date]) allTaskData[date] = [];
+                let dayAdded = 0;
+                imported[date].forEach(item => {
+                    if (!item || typeof item.content !== 'string' || !item.content.trim()) { invalidCount++; return; }
+                    const s = normalizeTimeStr(item.start), e = normalizeTimeStr(item.end);
+                    if (!s || !e || timeToMin(e) <= timeToMin(s)) { invalidCount++; return; }
+                    if (allTaskData[date].some(t => t.start === s && t.end === e && t.content === item.content)) { skipCount++; return; }
+                    allTaskData[date].push({ start: s, end: e, content: item.content, colorMode: item.colorMode === 'fixed' ? 'fixed' : 'auto', color: item.color || '' });
+                    addedCount++; dayAdded++;
+                });
+                if (dayAdded > 0) { dayCount++; allTaskData[date].sort((a, b) => timeToMin(a.start) - timeToMin(b.start)); }
+                else if (allTaskData[date].length === 0) delete allTaskData[date];
+            });
+            return { dayCount, addedCount, skipCount, todoAdded, invalidCount };
+        }
+        function finishImport(result) {
+            saveStorage(); const keepDate = currentSelectDate; createDateList();
+            if (keepDate) {
+                const el = Array.from(document.querySelectorAll('.date-item')).find(el => el.dataset.date === keepDate);
+                if (el) { switchDate(keepDate); scrollToDate(keepDate); }
+            }
+            let msg = `✅ 导入完成！\n新增 ${result.addedCount} 条日程，涉及 ${result.dayCount} 天。`;
+            if (result.todoAdded > 0) msg += `\n新增 ${result.todoAdded} 条待办。`;
+            if (result.skipCount > 0) msg += `\n已跳过 ${result.skipCount} 条重复。`;
+            if (result.invalidCount > 0) msg += `\n已跳过 ${result.invalidCount} 条不合格数据（时间格式不对、结束不晚于开始、或日期超出 ${MIN_DATE} ~ ${MAX_DATE}）。`;
+            alert(msg);
+        }
+
+        // 绑定事件
+        $('themeToggleBtn').onclick = toggleTheme; $('jumpYMConfirm').onclick = jumpYM; $('addBtn').onclick = addTask;
+        $('modalCancel').onclick = closeModal; $('modalSave').onclick = saveEdit; $('modalDelete').onclick = deleteCurrentTask;
+        $('toTodoBtn').onclick = () => {
+            if (editTargetIndex === null || !editTargetDate) return;
+            if (!taskToTodoByIndex(editTargetIndex, editTargetDate, editContent.value)) return;
+            closeModal(); renderTask(); updateDateDots();
+            alert('已转为待办。');
+        };
+        $('toTaskBtn').onclick = () => {
+            if (!currentTodoId) return;
+            const res = todoToTaskById(currentTodoId);
+            if (!res) return;
+            closeTodoModal();
+            switchDate(res.date); scrollToDate(res.date);
+            renderTask(); updateDateDots();
+            if (res.index >= 0) openEdit(res.index);   // 转完直接把编辑框打开，方便改时间
+        };
+        $('moveBtn').onclick = moveTask; $('copyBtn').onclick = copyTaskMulti; $('copyAddBtn').onclick = addCopyTarget; $('copyClearBtn').onclick = clearCopyTargets;
+        $('backTodayBtn').onclick = backToToday; $('exportBtn').onclick = exportData;
+        $('purgeOldBtn').onclick = purgeOldData;
+        $('importBtn').onclick = () => fileInput.click();   // 手机端也走系统文件选择器，失败就用剪贴板导入
+        $('saveBtn').onclick = async () => {
+            saveStorage(); saveTodoStorage();
+            await pushToCloud(true); // 真正上传，成功/失败都会明确告诉你
+        };
+        $('clearAllBtn').onclick = () => {
+            if (!confirm('⚠️ 确定要清空所有日程吗？此操作不可恢复！') || !confirm('再次确认：所有数据将被永久删除！')) return;
+            allTaskData = {}; allTodoData = {}; saveStorage(); saveTodoStorage(); renderTask(); createDateList();
+        };
+        
+        $('searchBtn').onclick = searchTasks;
+        $('searchInput').addEventListener('keyup', function(e) { if (e.key === 'Enter') searchTasks(); });
+        $('clearSearchBtn').onclick = clearSearch;
+        $('closeSearchModal').onclick = () => $('searchResultModal').style.display = 'none';
+        $('overviewBtn').onclick = openOverview;
+        $('closeOverviewModal').onclick = () => $('overviewModal').style.display = 'none';
+        fileInput.onchange = e => {
+            const file = e.target.files[0]; if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                try { const imported = JSON.parse(ev.target.result); finishImport(mergeImportedData(imported)); }
+                catch (err) { alert('❌ 文件无效'); }
+            };
+            reader.readAsText(file); fileInput.value = '';
+        };
+        quadImportantNotUrgent.addEventListener('change', updateQuadUI);
+        todoDoneAllBtn.onclick = toggleTodoDoneAll; todoToggleDone.onclick = toggleTodoDone;
+        todoEditBtn.onclick = openTodoEditModal; todoDeleteBtn.onclick = deleteTodo; todoCloseBtn.onclick = closeTodoModal;
+        todoEditCancel.onclick = closeTodoEditModal; todoEditSave.onclick = saveTodoEdit;
+
+        document.querySelectorAll('.modal-wrap').forEach(m => {
+            m.addEventListener('click', function(e) { if (e.target === this) this.style.display = 'none'; });
+        });
+
+        // 补上「什么时候重试」：断网时改动会一直挂着未同步标记，联网/切后台/关页面时抢救一次
+        window.addEventListener('online', () => { if (isDataDirty) pushToCloud(false); });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden' && isDataDirty) pushToCloud(false);
+        });
+        window.addEventListener('pagehide', () => { if (isDataDirty) pushToCloud(false); });
+
+        // 转屏 / 改窗口大小：卡片字号是按容器宽度算的，得重排一次
+        let resizeTimer = null;
+        function relayout() {
+            if (!isCalendarInit || !currentSelectDate) return;
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => { renderTask(); }, 180);
+        }
+        window.addEventListener('resize', relayout);
+        window.addEventListener('orientationchange', relayout);
+    </script>
+</body>
+</html>
