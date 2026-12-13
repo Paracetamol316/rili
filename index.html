@@ -166,6 +166,12 @@
         .time-left-axis { position: relative; height: var(--timeline-height); border-right: 1px solid var(--border-normal); overflow: visible; }
         .tick-mark { position: absolute; right: 0; width: 6px; height: 1px; background: var(--tick-minor); pointer-events: none; }
         .tick-mark.major { background: var(--tick-major); height: 2px; width: 10px; }
+        .gap-layer { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
+        .gap-fold { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border-normal); border-bottom: 1px dashed var(--border-normal); background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(128,128,128,0.08) 6px 12px); display: flex; align-items: center; justify-content: center; }
+        .gap-fold span { font-size: 10.5px; opacity: 0.5; padding: 0 6px; }
+        .date-item.has-conflict::before { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: #ff3b30; }
+        .conflict-bar { display: none; margin: 6px 10px 0; padding: 8px 12px; border-radius: 8px; background: rgba(255,59,48,0.12); border: 1px solid rgba(255,59,48,0.45); color: #ff3b30; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; }
+        .conflict-bar.show { display: block; }
         .tick-label { position: absolute; left: 20px; right: auto; font-size: 12px; font-weight: 500; color: var(--text-tick); transform: translateY(-50%); pointer-events: none; white-space: nowrap; letter-spacing: 0.3px; }
         .task-right-wrap { position: relative; height: var(--timeline-height); border-left: 1px solid var(--border-normal); overflow: visible !important; }
         #taskList { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
@@ -246,7 +252,8 @@
 
         @media (max-width:600px) {
             .main-timeline { grid-template-columns: 60px 1fr; gap: 4px; padding: 0 6px; }
-            .tick-label { font-size: 10px; left: 8px; }
+
+        .tick-label { font-size: 10px; left: 8px; }
             .task-item { padding: 2px 5px; }
             .add-row { flex-direction: column; align-items: stretch; }
             .repeat-row { flex-direction: column; align-items: stretch; }
@@ -352,10 +359,12 @@
             <div class="todo-list" id="todoList"></div>
         </div>
 
+        <div class="conflict-bar" id="conflictBar"></div>
         <div class="main-timeline">
             <div class="time-left-axis" id="hourAxis"></div>
             <div class="task-right-wrap" id="wrapBox">
                 <div class="now-line" id="nowLine"></div>
+                <div class="gap-layer" id="gapLayer"></div>
                 <div id="taskList"></div>
             </div>
         </div>
@@ -1083,11 +1092,13 @@
                         run: function () {
                             if (it.isTodo) {
                                 pushTodoItem(it.date, it.date, it.content);
-                            } else {
-                                if (!allTaskData[it.date]) allTaskData[it.date] = [];
-                                allTaskData[it.date].push({ start: it.start, end: it.end, content: it.content, colorMode: 'auto', color: '' });
-                                allTaskData[it.date].sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+                                return null;
                             }
+                            const task = { start: it.start, end: it.end, content: it.content, colorMode: 'auto', color: '' };
+                            if (!allTaskData[it.date]) allTaskData[it.date] = [];
+                            allTaskData[it.date].push(task);
+                            allTaskData[it.date].sort((a, b) => timeToMin(a.start) - timeToMin(b.start));
+                            return { date: it.date, task: task };
                         }
                     });
                     return;
@@ -1374,14 +1385,21 @@
                 return;
             }
             closeCmdModal();
-            res.plan.forEach(p => p.run());
+            const made = [];
+            res.plan.forEach(p => { const r = p.run(); if (r && r.task) made.push(r); });
             saveStorage(); saveTodoStorage();
             const dates = res.plan.map(p => p.date).filter(d => d && isValidTargetDate(d));
             const first = dates.slice().sort()[0];
             if (first && first !== currentSelectDate) { switchDate(first); scrollToDate(first); }
             renderTask(); updateDateDots();
             taskInput.value = '';
+            const overlaps = [];
+            made.forEach(m => {
+                const hits = findTaskOverlaps(m.date, m.task);
+                hits.forEach(t => overlaps.push(`${m.date} ${m.task.start}~${m.task.end}「${String(m.task.content).split('\n')[0]}」与 ${t.start}~${t.end}「${String(t.content).split('\n')[0]}」重叠`));
+            });
             alert('已执行 ' + res.plan.length + ' 项。' + (res.info.length ? '\n\n' + res.info.join('\n') : '') +
+                (overlaps.length ? '\n\n⚠️ 提醒：有 ' + overlaps.length + ' 处时间重叠（只是提醒，没有拦截）\n' + overlaps.join('\n') : '') +
                 (res.problems.length ? '\n\n未处理 ' + res.problems.length + ' 条：\n' + res.problems.join('\n') : ''));
         }
         $('cmdClose').onclick = closeCmdModal;
@@ -1816,51 +1834,100 @@
 
         function initTheme() { if (localStorage.getItem('scheduleTheme') === 'light') document.body.classList.add('light-mode'); }
         function toggleTheme() { document.body.classList.toggle('light-mode'); localStorage.setItem('scheduleTheme', document.body.classList.contains('light-mode') ? 'light' : 'dark'); }
-        // 只显示「有内容的那一段」：前后各留 1 小时，空白时段收起来
+        // ===== 时间轴：只显示有内容的那一段，中间的长空隙压扁成一条 =====
         let visibleStart = 0, visibleEnd = 1440;
-        function computeTimeWindow(list) {
-            const isToday = currentSelectDate === getTodayStr();
-            const now = new Date().getHours() * 60 + new Date().getMinutes();
-            let minS = 1440, maxE = 0;
+        const GAP_COLLAPSED_PX = 34;   // 空白段折叠后的高度
+        const GAP_COLLAPSE_MIN = 90;   // 超过这么久才折叠
+        let timeSegs = [];             // 依次排列的「段」：{from,to,gap}
+
+        // 整条时间轴始终覆盖 00:00–24:00，靠折叠把没内容的时段压扁
+        function computeTimeWindow(list) { visibleStart = 0; visibleEnd = 1440; }
+        function buildTimeSegs(list) {
+            const busy = [];
             (list || []).forEach(t => {
                 const s = timeToMin(t.start), e = timeToMin(t.end);
-                if (s < minS) minS = s;
-                if (e > maxE) maxE = e;
+                if (e > s) busy.push([Math.max(0, s - 30), Math.min(1440, e + 30)]);
             });
-            if (minS > maxE) {
-                // 当天没有日程：显示以「现在」为中心的 4 小时
-                const center = isToday ? now : 9 * 60;
-                minS = center - 30; maxE = center + 210;
-            } else if (isToday && now >= minS - 180 && now <= maxE + 180) {
-                // 现在就在附近，把当前时间线也包进来
-                minS = Math.min(minS, now); maxE = Math.max(maxE, now);
+            const isToday = currentSelectDate === getTodayStr();
+            const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+            if (!busy.length && isToday) busy.push([Math.max(0, nowMin - 60), Math.min(1440, nowMin + 60)]);
+            busy.sort((a, b) => a[0] - b[0]);
+            const merged = [];
+            busy.forEach(iv => {
+                if (!merged.length || iv[0] > merged[merged.length - 1][1]) merged.push(iv.slice());
+                else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+            });
+            const segs = [];
+            let cur = 0;
+            merged.forEach(iv => {
+                if (iv[0] > cur) segs.push({ from: cur, to: iv[0], gap: true });
+                segs.push({ from: iv[0], to: iv[1], gap: false });
+                cur = iv[1];
+            });
+            if (cur < 1440) segs.push({ from: cur, to: 1440, gap: true });
+            if (!segs.length) segs.push({ from: 0, to: 1440, gap: false });
+            timeSegs = segs;
+        }
+        function isCollapsed(seg) {
+            if (!seg.gap) return false;
+            return (seg.to - seg.from) >= GAP_COLLAPSE_MIN || seg.from === 0 || seg.to === 1440;
+        }
+        function segPx(seg) {
+            const len = seg.to - seg.from;
+            if (isCollapsed(seg)) return GAP_COLLAPSED_PX;
+            return len * MINUTE_HEIGHT;
+        }
+        function totalTimelinePx() {
+            return timeSegs.reduce((sum, s) => sum + segPx(s), 0);
+        }
+        function minuteToY(m) {
+            let y = 0;
+            for (let i = 0; i < timeSegs.length; i++) {
+                const seg = timeSegs[i];
+                if (m < seg.from) return y;
+                if (m <= seg.to) {
+                    return y + (isCollapsed(seg) ? 0 : (m - seg.from) * MINUTE_HEIGHT);
+                }
+                y += segPx(seg);
             }
-            let start = Math.max(0, Math.floor((minS - 60) / 60) * 60);
-            let end = Math.min(1440, Math.ceil((maxE + 60) / 60) * 60);
-            if (end - start < 180) end = Math.min(1440, start + 180);
-            visibleStart = start; visibleEnd = end;
+            return y;
         }
         function applyTimeWindow() {
-            const px = (visibleEnd - visibleStart) * MINUTE_HEIGHT;
-            document.documentElement.style.setProperty('--timeline-height', px + 'px');
+            document.documentElement.style.setProperty('--timeline-height', totalTimelinePx() + 'px');
         }
+
         function buildHourAxis() {
             hourAxis.innerHTML = '';
-            for (let t = visibleStart; t <= visibleEnd; t += 10) {
-                const m = t % 60, top = (t - visibleStart) * MINUTE_HEIGHT;
-                hourAxis.innerHTML += `<div class="tick-mark ${m === 0 ? 'major' : ''}" style="top:${top}px"></div>`;
-                if (m === 0 && t < visibleEnd) hourAxis.innerHTML += `<div class="tick-label" style="top:${top}px">${String(Math.floor(t / 60)).padStart(2, '0')}:00</div>`;
-            }
-        }        function updateNowLine() {
+            const gapLayer = $('gapLayer');
+            if (gapLayer) gapLayer.innerHTML = '';
+            let y = 0;
+            timeSegs.forEach(seg => {
+                if (isCollapsed(seg)) {
+                    const fmt = m => m >= 1440 ? '24:00' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+                    const label = `${fmt(seg.from)} – ${fmt(seg.to)}`;
+                    if (gapLayer) gapLayer.innerHTML += `<div class="gap-fold" style="top:${y}px;height:${segPx(seg)}px"><span>${label}</span></div>`;
+                } else {
+                    for (let t = seg.from; t <= seg.to; t += 10) {
+                        const m = t % 60, top = y + (t - seg.from) * MINUTE_HEIGHT;
+                        hourAxis.innerHTML += `<div class="tick-mark ${m === 0 ? 'major' : ''}" style="top:${top}px"></div>`;
+                        if (m === 0 && t < seg.to) hourAxis.innerHTML += `<div class="tick-label" style="top:${top}px">${String(Math.floor(t / 60)).padStart(2, '0')}:00</div>`;
+                    }
+                }
+                y += segPx(seg);
+            });
+        }
+        function updateNowLine() {
             if (currentSelectDate !== getTodayStr()) { nowLine.style.display = 'none'; return; }
             const now = new Date();
             const nowMin = now.getHours() * 60 + now.getMinutes();
             if (nowMin < visibleStart || nowMin > visibleEnd) { nowLine.style.display = 'none'; return; }
-            const maxTop = (visibleEnd - visibleStart) * MINUTE_HEIGHT - 2;
-            nowLine.style.top = Math.min(Math.max((nowMin - visibleStart) * MINUTE_HEIGHT, 0), maxTop) + 'px';
+            const inFold = timeSegs.some(s => isCollapsed(s) && nowMin > s.from && nowMin < s.to);
+            if (inFold) { nowLine.style.display = 'none'; return; }
+            nowLine.style.top = Math.min(Math.max(minuteToY(nowMin), 0), totalTimelinePx() - 2) + 'px';
             nowLine.style.display = 'block';
             refreshTaskColors();
-        }        function initYearMonthSelect() { for (let y = START_YEAR; y <= END_YEAR; y++) yearSel.innerHTML += `<option value="${y}">${y}年</option>`; for (let m = 1; m <= 12; m++) monthSel.innerHTML += `<option value="${m}">${m}月</option>`; }
+        }
+        function initYearMonthSelect() { for (let y = START_YEAR; y <= END_YEAR; y++) yearSel.innerHTML += `<option value="${y}">${y}年</option>`; for (let m = 1; m <= 12; m++) monthSel.innerHTML += `<option value="${m}">${m}月</option>`; }
         function scrollToDate(dateStr) { const el = Array.from(dateScroll.children).find(el => el.dataset.date === dateStr); if (el) dateScroll.scrollTo({ left: Math.max(0, el.offsetLeft - (dateScroll.clientWidth - el.offsetWidth) / 2), behavior: 'smooth' }); }
         function createDateList() {
             dateScroll.innerHTML = ''; const today = new Date(), todayStr = formatDateFromDate(today); const weekArr = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -1912,6 +1979,17 @@
             document.querySelectorAll('.date-item').forEach(el => {
                 const date = el.dataset.date, tasks = allTaskData[date] || [], todos = getTodosForDate(date);
                 if (tasks.length > 0 || todos.length > 0) el.classList.add('has-dot'); else el.classList.remove('has-dot');
+                if (tasks.length > 1) {
+                    let conflict = false;
+                    for (let a = 0; a < tasks.length && !conflict; a++) {
+                        for (let b = a + 1; b < tasks.length; b++) {
+                            if (timeToMin(tasks[a].start) < timeToMin(tasks[b].end) && timeToMin(tasks[b].start) < timeToMin(tasks[a].end)) { conflict = true; break; }
+                        }
+                    }
+                    el.classList.toggle('has-conflict', conflict);
+                } else {
+                    el.classList.remove('has-conflict');
+                }
             });
         }
         function renderTask() {
@@ -1927,7 +2005,19 @@
             if (list.length) allTaskData[currentSelectDate] = list;
 
             // 折叠空白时段：只显示有内容的这一段（空日子显示以现在为中心的 4 小时）
+            const cf = dateConflicts(currentSelectDate);
+            const bar = $('conflictBar');
+            if (bar) {
+                if (cf.length) {
+                    bar.textContent = '⚠️ 这天有 ' + cf.length + ' 处时间重叠：\n' + cf.map(pw => `${pw[0].start}~${pw[0].end}「${String(pw[0].content).split('\n')[0]}」与 ${pw[1].start}~${pw[1].end}「${String(pw[1].content).split('\n')[0]}」`).join('\n');
+                    bar.classList.add('show');
+                } else {
+                    bar.classList.remove('show');
+                }
+            }
+
             computeTimeWindow(list);
+            buildTimeSegs(list);
             buildHourAxis();
             applyTimeWindow();
             updateNowLine();
@@ -1949,7 +2039,7 @@
                 const count = group.length, widthPercent = 100 / count;
                 group.forEach((item, idx) => {
                     const s = timeToMin(item.start), e = timeToMin(item.end);
-                    const top = (s - visibleStart) * MINUTE_HEIGHT, height = (e - s) * MINUTE_HEIGHT;
+                    const top = minuteToY(s), height = (e - s) * MINUTE_HEIGHT;
                     let cardWidthPx = count === 1 ? containerWidth - 10 : (containerWidth / count) - (10 / count);
 
                     const div = document.createElement('div');
@@ -2116,6 +2206,31 @@
             });
             saveStorage(); closeModal(); renderTask(); updateDateDots(); alert('✅ 已复制到 ' + count + ' 个日期');
         }
+        // 找出和某条日程时间重叠的其它日程（只用来提醒，不拦截）
+        // 某一天里所有互相重叠的日程对（只用于提醒）
+        function dateConflicts(date) {
+            const list = allTaskData[date] || [];
+            const out = [];
+            for (let a = 0; a < list.length; a++) {
+                for (let b = a + 1; b < list.length; b++) {
+                    const x = list[a], y = list[b];
+                    if (!x || !y) continue;
+                    if (timeToMin(x.start) < timeToMin(y.end) && timeToMin(y.start) < timeToMin(x.end)) out.push([x, y]);
+                }
+            }
+            return out;
+        }
+        function findTaskOverlaps(date, task) {
+            const list = allTaskData[date] || [];
+            const s = timeToMin(task.start), e = timeToMin(task.end);
+            return list.filter(t => t && t !== task && timeToMin(t.start) < e && s < timeToMin(t.end));
+        }
+        function overlapLines(date, task) {
+            const hits = findTaskOverlaps(date, task);
+            if (!hits.length) return [];
+            const self = `${date} ${task.start}~${task.end} 「${String(task.content).split('\n')[0]}」`;
+            return hits.map(t => `${self}\n  与 ${t.start}~${t.end} 「${String(t.content).split('\n')[0]}」时间重叠`);
+        }
         function addTask() {
             const text = taskInput.value.trim();
             if (!text) { alert('请填写日程内容'); return; }
@@ -2143,14 +2258,20 @@
             if (timeToMin(sTime) >= timeToMin(eTime)) { alert('结束时间必须晚于开始时间'); return; }
 
             let cur = dateStrToDate(startDate), end = dateStrToDate(endDate), added = 0;
+            const conflicts = [];
             while (cur <= end) {
                 const d = formatDateFromDate(cur);
+                const fresh = { start: sTime, end: eTime, content: text, colorMode: 'auto', color: '' };
+                const hits = (allTaskData[d] || []).filter(t => t && timeToMin(t.start) < timeToMin(eTime) && timeToMin(sTime) < timeToMin(t.end));
+                if (hits.length) hits.forEach(t => conflicts.push(`${d} 新加的 ${sTime}~${eTime}「${text.split('\n')[0]}」与 ${t.start}~${t.end}「${String(t.content).split('\n')[0]}」重叠`));
                 if (!allTaskData[d]) allTaskData[d] = [];
-                allTaskData[d].push({ start: sTime, end: eTime, content: text, colorMode: 'auto', color: '' });
+                allTaskData[d].push(fresh);
                 added++; cur.setDate(cur.getDate() + 1);
             }
             startTime.value = ''; endTime.value = ''; taskInput.value = ''; repeatUntil.value = ''; syncTimePlaceholders();
-            saveStorage(); renderTask(); alert(`✅ 已为 ${startDate} 至 ${endDate} 共 ${added} 天添加日程`);
+            saveStorage(); renderTask();
+            alert(`已为 ${startDate} 至 ${endDate} 共 ${added} 天添加日程。` +
+                (conflicts.length ? `\n\n⚠️ 提醒：有 ${conflicts.length} 处时间重叠（只是提醒，没有拦截）\n` + conflicts.join('\n') : ''));
         }
 
         function searchTasks() {
