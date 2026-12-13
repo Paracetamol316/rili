@@ -74,10 +74,13 @@
         .cmd-origin { font-size: 12.5px; opacity: 0.55; margin-bottom: 10px; padding: 8px 10px; background: var(--bg-input); border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
         .cmd-list { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; }
         .cmd-item { background: var(--bg-input); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; }
-        .cmd-head { font-size: 12px; opacity: 0.6; margin-bottom: 6px; letter-spacing: 0.5px; }
+        .cmd-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; opacity: 0.6; margin-bottom: 6px; letter-spacing: 0.5px; }
+        .cmd-del { border: none; background: transparent; color: #ff3b30; font-size: 12px; cursor: pointer; padding: 0 4px; opacity: 0.85; }
+        .cmd-del:hover { opacity: 1; text-decoration: underline; }
         .cmd-field { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
         .cmd-field span { width: 76px; font-size: 12.5px; opacity: 0.7; flex-shrink: 0; }
-        .cmd-field input { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-normal); background: var(--bg-panel); color: var(--text-primary); font-size: 13px; }
+        .cmd-field input, .cmd-field textarea { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-normal); background: var(--bg-panel); color: var(--text-primary); font-size: 13px; font-family: inherit; }
+        .cmd-field textarea { resize: vertical; min-height: 44px; line-height: 1.45; }
         .admin-tools { display: flex; gap: 8px; margin-bottom: 12px; }
         .admin-tools input { flex: 1; min-width: 120px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border-normal); background: var(--bg-input); color: var(--text-primary); font-size: 14px; }
         .admin-tools button { padding: 7px 12px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; background: #007aff; color: #fff; }
@@ -1327,13 +1330,22 @@
                 const kind = String(op.op || '').toLowerCase();
                 const div = document.createElement('div'); div.className = 'cmd-item';
                 const head = document.createElement('div'); head.className = 'cmd-head';
-                head.textContent = (idx + 1) + '. ' + opTitle(op); div.appendChild(head);
+                const headText = document.createElement('span'); headText.textContent = (idx + 1) + '. ' + opTitle(op);
+                const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'cmd-del'; delBtn.textContent = '移除';
+                delBtn.onclick = () => {
+                    cmdOps.splice(idx, 1);
+                    if (!cmdOps.length) { closeCmdModal(); alert('已全部移除。'); return; }
+                    renderCmdList();
+                };
+                head.appendChild(headText); head.appendChild(delBtn); div.appendChild(head);
                 const fields = opEditableFields(kind);
                 if (fields) {
                     fields.forEach(f => {
                         const row = document.createElement('label'); row.className = 'cmd-field';
                         const span = document.createElement('span'); span.textContent = f[1];
-                        const inp = document.createElement('input'); inp.type = 'text';
+                        const isLong = (f[0] === 'content' || f[0] === 'set.content');
+                        const inp = document.createElement(isLong ? 'textarea' : 'input');
+                        if (isLong) { inp.rows = 2; inp.className = 'cmd-textarea'; } else { inp.type = 'text'; }
                         const v = getPath(op, f[0]);
                         inp.value = (v == null ? '' : String(v));
                         inp.oninput = () => { setPath(cmdOps[idx], f[0], inp.value); cmdOps[idx].edited = true; };
