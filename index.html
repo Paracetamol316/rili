@@ -70,6 +70,14 @@
         .feedback-meta { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; display: flex; justify-content: space-between; }
         .feedback-content { font-size: 15px; white-space: pre-wrap; word-break: break-word; }
         .admin-stats { font-size: 13px; opacity: 0.7; }
+        .cmd-tip { font-size: 12.5px; opacity: 0.65; margin-bottom: 10px; }
+        .cmd-origin { font-size: 12.5px; opacity: 0.55; margin-bottom: 10px; padding: 8px 10px; background: var(--bg-input); border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+        .cmd-list { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; }
+        .cmd-item { background: var(--bg-input); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; }
+        .cmd-head { font-size: 12px; opacity: 0.6; margin-bottom: 6px; letter-spacing: 0.5px; }
+        .cmd-field { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+        .cmd-field span { width: 76px; font-size: 12.5px; opacity: 0.7; flex-shrink: 0; }
+        .cmd-field input { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border-normal); background: var(--bg-panel); color: var(--text-primary); font-size: 13px; }
         .admin-tools { display: flex; gap: 8px; margin-bottom: 12px; }
         .admin-tools input { flex: 1; min-width: 120px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border-normal); background: var(--bg-input); color: var(--text-primary); font-size: 14px; }
         .admin-tools button { padding: 7px 12px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; background: #007aff; color: #fff; }
@@ -105,8 +113,9 @@
 
         .add-box { max-width: 850px; margin: 18px auto; padding: 0 15px; display: flex; flex-direction: column; gap: 8px; }
         .add-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
-        .time-field { display: flex; align-items: center; gap: 6px; }
-        .time-label { font-size: 12px; opacity: 0.6; white-space: nowrap; }
+        .time-field { position: relative; display: inline-flex; align-items: center; }
+        .time-ph { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); font-size: 13px; opacity: 0.55; pointer-events: none; }
+        .time-input:not(.has-value)::-webkit-datetime-edit { opacity: 0; }
         .time-input { width: 100px; padding: 8px 5px; border: 1px solid var(--border-normal); border-radius: 7px; font-size: 14px; background: var(--bg-input); color: var(--text-primary); transition: opacity 0.2s; }
         #taskInput { flex: 1; min-width: 200px; min-height: 70px; padding: 8px 12px; border: 1px solid var(--border-normal); border-radius: 7px; font-size: 14px; background: var(--bg-input); color: var(--text-primary); white-space: pre-wrap; }
         #addBtn { padding: 8px 16px; background: #007aff; color: white; border: none; border-radius: 7px; cursor: pointer; font-size: 14px; }
@@ -239,7 +248,7 @@
             .add-row { flex-direction: column; align-items: stretch; }
             .repeat-row { flex-direction: column; align-items: stretch; }
             .repeat-row input[type="date"] { width: 100%; }
-            .time-field { width: 100%; }
+            .time-field { width: 100%; display: flex; }
             .time-input { width: auto; flex: 1; }
             .now-line::after { right: 6px; font-size: 10px; padding: 2px 8px; top: -8px; }
             .top-op-bar { padding: 8px 10px; gap: 6px; }
@@ -313,8 +322,8 @@
 
         <div class="add-box">
             <div class="add-row">
-                <div class="time-field"><span class="time-label">起点</span><input type="time" class="time-input" id="startTime" placeholder="开始"></div>
-                <div class="time-field"><span class="time-label">终点</span><input type="time" class="time-input" id="endTime" placeholder="结束"></div>
+                <div class="time-field"><input type="time" class="time-input" id="startTime"><span class="time-ph">起时间</span></div>
+                <div class="time-field"><input type="time" class="time-input" id="endTime"><span class="time-ph">止时间</span></div>
                 <textarea id="taskInput" placeholder="请输入命令，例如：明天下午三点开会；把周五的会议改到四点；删除昨天的实验课"></textarea>
                 <button id="addBtn">添加日程</button>
                 <button id="smartParseBtn" title="执行输入框里的自然语言命令">执行</button>
@@ -459,6 +468,20 @@
         </div>
     </div>
 
+    <!-- 指令确认：解析出的动作可以逐条改，再执行 -->
+    <div class="modal-wrap" id="cmdModal">
+        <div class="modal-box" style="max-width:600px;">
+            <h2>确认执行 <button class="modal-close" id="cmdClose">&times;</button></h2>
+            <p class="cmd-tip">识别结果可以直接改，改完再添加。</p>
+            <div class="cmd-origin" id="cmdOrigin"></div>
+            <div id="cmdList" class="cmd-list"></div>
+            <div class="modal-btns">
+                <button class="modal-cancel" id="cmdCancel">取消</button>
+                <button class="modal-copy" id="cmdBack">返回修改</button>
+                <button class="modal-save" id="cmdRun">添加</button>
+            </div>
+        </div>
+    </div>
     <!-- 提交反馈弹窗（普通用户用） -->
     <div class="modal-wrap" id="feedbackModal">
         <div class="modal-box" style="max-width:400px;">
@@ -1044,7 +1067,10 @@
                             it = validateParsedItem({ date: date, start: '09:00', end: '10:00', content: content, isTodo: true });
                         } else {
                             let e = normalizeTimeStr(op.end) || minToTime(timeToMin(s) + 60);
-                            if (timeToMin(e) <= timeToMin(s)) e = minToTime(timeToMin(s) + 60);
+                            if (timeToMin(e) <= timeToMin(s)) {
+                                if (op.edited) { problems.push(no + '：起止时间不对（' + s + ' ~ ' + e + '）'); return; }
+                                e = minToTime(timeToMin(s) + 60);
+                            }
                             it = validateParsedItem({ date: date, start: s, end: e, content: content, isTodo: !!op.isTodo });
                         }
                     } catch (e) { problems.push(no + '：' + e.message); return; }
@@ -1081,7 +1107,11 @@
                     const ne = set.end ? normalizeTimeStr(set.end) : t.end;
                     const nc = set.content != null ? String(set.content).trim() : t.content;
                     if (!ns || !ne || !nc) { problems.push(no + '：时间或内容无效'); return; }
-                    const endFix = timeToMin(ne) <= timeToMin(ns) ? minToTime(timeToMin(ns) + 60) : ne;
+                    let endFix = ne;
+                    if (timeToMin(ne) <= timeToMin(ns)) {
+                        if (op.edited) { problems.push(no + '：起止时间不对（' + ns + ' ~ ' + ne + '）'); return; }
+                        endFix = minToTime(timeToMin(ns) + 60);
+                    }
                     plan.push({
                         label: '修改 ' + date + ' 「' + t.content + '」→ ' + newDate + ' ' + ns + '~' + endFix + ' 「' + nc + '」',
                         date: newDate,
@@ -1260,6 +1290,96 @@
             return { plan: plan, problems: problems, info: info };
         }
 
+        // ---------- 指令确认（可逐条修改） ----------
+        let cmdOps = [];
+        function opEditableFields(kind) {
+            if (kind === 'add') return [['date', '日期'], ['start', '起时间'], ['end', '止时间'], ['content', '内容']];
+            if (kind === 'add_todo') return [['date', '日期'], ['content', '内容']];
+            if (kind === 'update' || kind === 'move') return [['date', '原日期'], ['match.content', '标题含'], ['set.start', '新起时间'], ['set.end', '新止时间'], ['set.content', '新内容']];
+            return null;
+        }
+        function opTitle(op) {
+            const k = String(op.op || '').toLowerCase();
+            const map = { add: '新增日程', add_todo: '新增待办', update: '修改日程', move: '修改日程', delete: '删除日程', append: '追加内容', task_to_todo: '日程转待办', todo_to_task: '待办转日程', todo_done: '标记待办', todo_update: '修改待办', todo_delete: '删除待办', query: '查询' };
+            return map[k] || ('未知操作：' + k);
+        }
+        function getPath(o, p) { return p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o); }
+        function setPath(o, p, v) {
+            const parts = p.split('.'); let cur = o;
+            for (let i = 0; i < parts.length - 1; i++) { if (!cur[parts[i]] || typeof cur[parts[i]] !== 'object') cur[parts[i]] = {}; cur = cur[parts[i]]; }
+            cur[parts[parts.length - 1]] = v;
+        }
+        function describeOpText(op) {
+            const k = String(op.op || '').toLowerCase();
+            if (k === 'delete') return '删除 ' + (op.date || '') + ' 中含「' + ((op.match && op.match.content) || '') + '」的日程';
+            if (k === 'todo_done') return (op.done === false ? '取消完成' : '标记完成') + ' 待办「' + ((op.match && op.match.content) || '') + '」';
+            if (k === 'todo_delete') return '删除待办「' + ((op.match && op.match.content) || '') + '」';
+            if (k === 'task_to_todo') return '把 ' + (op.date || '') + ' 的「' + ((op.match && op.match.content) || '') + '」转成待办';
+            if (k === 'todo_to_task') return '把待办「' + ((op.match && op.match.content) || '') + '」转成日程';
+            if (k === 'append') return '给 ' + (op.date || '') + ' 的「' + ((op.match && op.match.content) || '') + '」追加：' + (op.text || '');
+            if (k === 'query') return '查询 ' + (op.date || op.keyword || '');
+            return JSON.stringify(op);
+        }
+        function renderCmdList() {
+            const box = $('cmdList');
+            box.innerHTML = '';
+            cmdOps.forEach((op, idx) => {
+                const kind = String(op.op || '').toLowerCase();
+                const div = document.createElement('div'); div.className = 'cmd-item';
+                const head = document.createElement('div'); head.className = 'cmd-head';
+                head.textContent = (idx + 1) + '. ' + opTitle(op); div.appendChild(head);
+                const fields = opEditableFields(kind);
+                if (fields) {
+                    fields.forEach(f => {
+                        const row = document.createElement('label'); row.className = 'cmd-field';
+                        const span = document.createElement('span'); span.textContent = f[1];
+                        const inp = document.createElement('input'); inp.type = 'text';
+                        const v = getPath(op, f[0]);
+                        inp.value = (v == null ? '' : String(v));
+                        inp.oninput = () => { setPath(cmdOps[idx], f[0], inp.value); cmdOps[idx].edited = true; };
+                        row.appendChild(span); row.appendChild(inp); div.appendChild(row);
+                    });
+                } else {
+                    const d = document.createElement('div'); d.style.opacity = '0.8';
+                    d.textContent = describeOpText(op); div.appendChild(d);
+                }
+                box.appendChild(div);
+            });
+        }
+        let cmdOriginText = '';
+        function openCmdModal(ops) {
+            cmdOps = ops;
+            renderCmdList();
+            const origin = $('cmdOrigin');
+            if (origin) origin.textContent = cmdOriginText ? '原始指令：' + cmdOriginText : '';
+            $('cmdModal').style.display = 'flex';
+        }
+        function closeCmdModal() { $('cmdModal').style.display = 'none'; }
+        function runCmdOps() {
+            const res = planOps(cmdOps);
+            if (!res.plan.length) {
+                alert((res.problems.length ? '未执行：\n' + res.problems.join('\n') : '没有可执行的操作') + (res.info.length ? '\n\n' + res.info.join('\n') : ''));
+                return;
+            }
+            closeCmdModal();
+            res.plan.forEach(p => p.run());
+            saveStorage(); saveTodoStorage();
+            const dates = res.plan.map(p => p.date).filter(d => d && isValidTargetDate(d));
+            const first = dates.slice().sort()[0];
+            if (first && first !== currentSelectDate) { switchDate(first); scrollToDate(first); }
+            renderTask(); updateDateDots();
+            taskInput.value = '';
+            alert('已执行 ' + res.plan.length + ' 项。' + (res.info.length ? '\n\n' + res.info.join('\n') : '') +
+                (res.problems.length ? '\n\n未处理 ' + res.problems.length + ' 条：\n' + res.problems.join('\n') : ''));
+        }
+        $('cmdClose').onclick = closeCmdModal;
+        $('cmdCancel').onclick = closeCmdModal;
+        $('cmdBack').onclick = () => {
+            closeCmdModal();                      // 回到底下那个命令框，原文还留着，改完再点执行
+            taskInput.focus();
+            taskInput.setSelectionRange(taskInput.value.length, taskInput.value.length);
+        };
+        $('cmdRun').onclick = runCmdOps;
         async function smartParse() {
             const btn = $('smartParseBtn');
             if (btn.disabled) return;   // 防止连点
@@ -1288,26 +1408,8 @@
                 const ops = opsFromData(data);
                 if (!ops.length) throw new Error((data && data.reason) || '无法理解这段内容');
 
-                const res = planOps(ops);
-                if (!res.plan.length) {
-                    alert((res.problems.length ? '未执行：\n' + res.problems.join('\n') : '没有可执行的操作') + (res.info.length ? '\n\n' + res.info.join('\n') : ''));
-                    return;
-                }
-                const preview = res.plan.map((p, i) => (i + 1) + '. ' + p.label).join('\n');
-                const ask = '将执行 ' + res.plan.length + ' 项：\n' + preview +
-                    (res.problems.length ? '\n\n未处理 ' + res.problems.length + ' 条：\n' + res.problems.join('\n') : '') +
-                    '\n\n确定执行吗？';
-                if (!confirm(ask)) return;
-
-                res.plan.forEach(p => p.run());
-                saveStorage(); saveTodoStorage();
-
-                const dates = res.plan.map(p => p.date).filter(d => d && isValidTargetDate(d));
-                const first = dates.slice().sort()[0];
-                if (first && first !== currentSelectDate) { switchDate(first); scrollToDate(first); }
-                renderTask(); updateDateDots();
-                taskInput.value = '';
-                alert('已执行 ' + res.plan.length + ' 项。' + (res.info.length ? '\n\n' + res.info.join('\n') : ''));
+                cmdOriginText = text;
+                openCmdModal(ops);
             } catch (e) {
                 const msg = (e && e.message) || String(e);
                 alert('解析失败：' + msg +
@@ -1358,7 +1460,7 @@
         function initCalendarUI() {
             if (isCalendarInit) return;
             isCalendarInit = true;
-            initTheme(); buildHourAxis(); initYearMonthSelect(); updateQuadUI(); createDateList();
+            initTheme(); buildHourAxis(); initYearMonthSelect(); updateQuadUI(); createDateList(); syncTimePlaceholders();
             setInterval(updateNowLine, 1000); setTimeout(updateNowLine, 200); setTimeout(updateMonthByScroll, 400);
             setInterval(autoPull, 30000);   // 后台每隔 30 秒看一眼云端有没有别的设备的改动
             document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoPull(); });
@@ -1683,6 +1785,14 @@
             quadTip.textContent = on ? '已开启：无需填写时间，可在小框中标记完成。' : '勾选后无需填写时间，可在小框中标记完成。';
         }
 
+        // 时间框里的「起时间 / 止时间」：有值就藏起来
+        function syncTimePlaceholders() {
+            [startTime, endTime].forEach(el => { if (el) el.classList.toggle('has-value', !!el.value); });
+        }
+        startTime.addEventListener('input', syncTimePlaceholders);
+        endTime.addEventListener('input', syncTimePlaceholders);
+        startTime.addEventListener('change', syncTimePlaceholders);
+        endTime.addEventListener('change', syncTimePlaceholders);
         const TASK_LINE_HEIGHT = 1.15, TASK_PADDING_Y = 4, TASK_FONT_MAX = 16, TASK_FONT_MIN = 7, MIN_VISIBLE_CHARS = 7, MIN_SUB_LINES = 1, ROW_GAP = 3;
         function planTaskLayout(heightPx, widthPx, hasSubtitle) {
             const availH = heightPx - TASK_PADDING_Y - 1; if (availH <= 0) return { layout: 'none', title: 0 };
@@ -2027,7 +2137,7 @@
                 allTaskData[d].push({ start: sTime, end: eTime, content: text, colorMode: 'auto', color: '' });
                 added++; cur.setDate(cur.getDate() + 1);
             }
-            startTime.value = ''; endTime.value = ''; taskInput.value = ''; repeatUntil.value = '';
+            startTime.value = ''; endTime.value = ''; taskInput.value = ''; repeatUntil.value = ''; syncTimePlaceholders();
             saveStorage(); renderTask(); alert(`✅ 已为 ${startDate} 至 ${endDate} 共 ${added} 天添加日程`);
         }
 
