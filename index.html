@@ -69,6 +69,13 @@
         .feedback-card { background: var(--bg-panel); padding: 15px; border-radius: 10px; margin-bottom: 15px; border-left: 4px solid #34c759; }
         .feedback-meta { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; display: flex; justify-content: space-between; }
         .feedback-content { font-size: 15px; white-space: pre-wrap; word-break: break-word; }
+        .admin-stats { font-size: 13px; opacity: 0.7; }
+        .admin-tools { display: flex; gap: 8px; margin-bottom: 12px; }
+        .admin-tools input { flex: 1; min-width: 120px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--border-normal); background: var(--bg-input); color: var(--text-primary); font-size: 14px; }
+        .admin-tools button { padding: 7px 12px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; background: #007aff; color: #fff; }
+        .admin-tools #fbReadAll { background: #34c759; color: #000; }
+        .feedback-card.unread { border-left-color: #ffcc00; }
+        .fb-dot { display: inline-block; background: #ff3b30; color: #fff; font-size: 10px; padding: 1px 6px; border-radius: 8px; margin-right: 6px; vertical-align: 1px; }
 
         /* 搜索行 */
         .search-row { background: var(--bg-panel); padding: 6px 15px 12px 15px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--border-normal); }
@@ -98,6 +105,8 @@
 
         .add-box { max-width: 850px; margin: 18px auto; padding: 0 15px; display: flex; flex-direction: column; gap: 8px; }
         .add-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+        .time-field { display: flex; align-items: center; gap: 6px; }
+        .time-label { font-size: 12px; opacity: 0.6; white-space: nowrap; }
         .time-input { width: 100px; padding: 8px 5px; border: 1px solid var(--border-normal); border-radius: 7px; font-size: 14px; background: var(--bg-input); color: var(--text-primary); transition: opacity 0.2s; }
         #taskInput { flex: 1; min-width: 200px; min-height: 70px; padding: 8px 12px; border: 1px solid var(--border-normal); border-radius: 7px; font-size: 14px; background: var(--bg-input); color: var(--text-primary); white-space: pre-wrap; }
         #addBtn { padding: 8px 16px; background: #007aff; color: white; border: none; border-radius: 7px; cursor: pointer; font-size: 14px; }
@@ -230,7 +239,8 @@
             .add-row { flex-direction: column; align-items: stretch; }
             .repeat-row { flex-direction: column; align-items: stretch; }
             .repeat-row input[type="date"] { width: 100%; }
-            .time-input { width: 100%; }
+            .time-field { width: 100%; }
+            .time-input { width: auto; flex: 1; }
             .now-line::after { right: 6px; font-size: 10px; padding: 2px 8px; top: -8px; }
             .top-op-bar { padding: 8px 10px; gap: 6px; }
             .search-row { padding: 6px 10px 10px 10px; }
@@ -303,8 +313,8 @@
 
         <div class="add-box">
             <div class="add-row">
-                <input type="time" class="time-input" id="startTime" placeholder="开始">
-                <input type="time" class="time-input" id="endTime" placeholder="结束">
+                <div class="time-field"><span class="time-label">起点</span><input type="time" class="time-input" id="startTime" placeholder="开始"></div>
+                <div class="time-field"><span class="time-label">终点</span><input type="time" class="time-input" id="endTime" placeholder="结束"></div>
                 <textarea id="taskInput" placeholder="请输入命令，例如：明天下午三点开会；把周五的会议改到四点；删除昨天的实验课"></textarea>
                 <button id="addBtn">添加日程</button>
                 <button id="smartParseBtn" title="执行输入框里的自然语言命令">执行</button>
@@ -343,7 +353,12 @@
     <div id="adminPanel">
         <div class="admin-header">
             <div class="admin-title">超级管理员收件箱</div>
-            <div style="font-size: 13px; opacity: 0.7;" id="adminStats"></div>
+            <div class="admin-stats" id="adminStats"></div>
+        </div>
+        <div class="admin-tools">
+            <input type="text" id="fbSearch" placeholder="请输入关键词">
+            <button id="fbRefresh">刷新</button>
+            <button id="fbReadAll">全部标为已读</button>
         </div>
         <div id="adminFeedbackList">
             <div style="text-align:center; padding: 30px; opacity: 0.5;">加载中...</div>
@@ -844,64 +859,94 @@
         }
 
         // ==================== 管理员专属逻辑 ====================
+        // ==================== 管理员专属逻辑 ====================
+        let adminFeedbacks = [];
+
+        function fbReadIds() { const a = safeParse(safeGet('fbReadIds'), []); return Array.isArray(a) ? a : []; }
+        function fbSetRead(ids) {
+            const set = new Set(fbReadIds());
+            ids.forEach(id => set.add(id));
+            safeSet('fbReadIds', JSON.stringify(Array.from(set)));
+        }
+        function fbFormatTime(iso) {
+            const d = new Date(iso); if (isNaN(d.getTime())) return '';
+            const p = n => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+        }
+
+        function renderAdminFeedbacks() {
+            const list = $('adminFeedbackList');
+            if (!list) return;
+            const kw = ($('fbSearch') ? $('fbSearch').value : '').trim().toLowerCase();
+            const read = new Set(fbReadIds());
+            const items = adminFeedbacks.filter(it =>
+                !kw || String(it.content || '').toLowerCase().includes(kw) || String(it.user_email || '').toLowerCase().includes(kw));
+
+            const unread = adminFeedbacks.filter(it => !read.has(it.id)).length;
+            $('adminStats').textContent = `共计 ${adminFeedbacks.length} 条 · 未读 ${unread}` + (kw ? ` · 匹配 ${items.length} 条` : '');
+
+            if (!items.length) {
+                list.innerHTML = '<div style="text-align:center;padding:30px;opacity:0.5;">' + (kw ? '没有匹配的反馈' : '暂无反馈') + '</div>';
+                return;
+            }
+
+            list.innerHTML = '';
+            items.forEach(item => {
+                const isUnread = !read.has(item.id);
+                const div = document.createElement('div');
+                div.className = 'feedback-card' + (isUnread ? ' unread' : '');
+                div.innerHTML = `
+                    <div class="feedback-meta">
+                        <span>${isUnread ? '<span class="fb-dot">未读</span>' : ''}来自：<strong>${esc(item.user_email || '')}</strong></span>
+                        <span>${fbFormatTime(item.created_at)}</span>
+                    </div>
+                    <div class="feedback-content">${esc(item.content)}</div>
+                    <div class="feedback-actions"><button class="fb-del" type="button">删除</button></div>
+                `;
+                const delBtn = div.querySelector('.fb-del');
+                delBtn.onclick = async () => {
+                    if (!confirm('确定删除这条反馈？删除后不可恢复。')) return;
+                    delBtn.disabled = true; delBtn.textContent = '删除中…';
+                    const { error } = await supabaseClient.from('feedbacks').delete().eq('id', item.id);
+                    if (error) {
+                        delBtn.disabled = false; delBtn.textContent = '删除';
+                        alert('删除失败：' + (error.message || error) +
+                              '\n\n多半是数据库没给 feedbacks 开删除权限。用管理员账号在 Supabase 的 SQL Editor 里执行：\n' +
+                              "create policy \"Admin can delete feedback\" on feedbacks for delete\n" +
+                              "using (auth.jwt() ->> 'email' = 'superadmin@fu.com');");
+                        return;
+                    }
+                    adminFeedbacks = adminFeedbacks.filter(x => x.id !== item.id);
+                    renderAdminFeedbacks();
+                };
+                list.appendChild(div);
+            });
+        }
+
         async function loadAdminFeedbacks() {
             const list = $('adminFeedbackList');
+            if (!list) return;
             list.innerHTML = '<div style="text-align:center;padding:20px;opacity:0.5;">加载中...</div>';
-
             try {
                 const { data, error } = await supabaseClient
                     .from('feedbacks')
                     .select('*')
                     .order('created_at', { ascending: false });
-                
                 if (error) throw error;
-
-                $('adminStats').textContent = `共计 ${data.length} 条反馈`;
-
-                if (data.length === 0) {
-                    list.innerHTML = '<div style="text-align:center;padding:30px;opacity:0.5;">暂无反馈</div>';
-                    return;
-                }
-
-                list.innerHTML = '';
-                data.forEach(item => {
-                    const div = document.createElement('div');
-                    div.className = 'feedback-card';
-                    const date = new Date(item.created_at).toLocaleString();
-                    div.innerHTML = `
-                        <div class="feedback-meta">
-                            <span>来自：<strong>${esc(item.user_email || '')}</strong></span>
-                            <span>${date}</span>
-                        </div>
-                        <div class="feedback-content">${esc(item.content)}</div>
-                        <div class="feedback-actions"><button class="fb-del" type="button">删除</button></div>
-                    `;
-                    const delBtn = div.querySelector('.fb-del');
-                    delBtn.onclick = async () => {
-                        if (!confirm('确定删除这条反馈？删除后不可恢复。')) return;
-                        delBtn.disabled = true; delBtn.textContent = '删除中…';
-                        const { error } = await supabaseClient.from('feedbacks').delete().eq('id', item.id);
-                        if (error) {
-                            delBtn.disabled = false; delBtn.textContent = '删除';
-                            alert('删除失败：' + (error.message || error) +
-                                  '\n\n多半是数据库没给 feedbacks 开删除权限。用管理员账号在 Supabase 的 SQL Editor 里执行：\n' +
-                                  "create policy \"Admin can delete feedback\" on feedbacks for delete\n" +
-                                  "using (auth.jwt() ->> 'email' = 'superadmin@fu.com');");
-                            return;
-                        }
-                        div.remove();
-                        const left = list.querySelectorAll('.feedback-card').length;
-                        $('adminStats').textContent = `共计 ${left} 条反馈`;
-                        if (!left) list.innerHTML = '<div style="text-align:center;padding:30px;opacity:0.5;">暂无反馈</div>';
-                    };
-                    list.appendChild(div);
-                });
+                adminFeedbacks = Array.isArray(data) ? data : [];
+                renderAdminFeedbacks();
             } catch (e) {
                 console.error(e);
-                list.innerHTML = `<div style="color:#ff3b30;text-align:center;padding:20px;">拉取失败：${e.message}</div>`;
+                list.innerHTML = `<div style="color:#ff3b30;text-align:center;padding:20px;">拉取失败：${esc(e.message || e)}</div>`;
             }
         }
 
+        $('fbSearch').addEventListener('input', renderAdminFeedbacks);
+        $('fbRefresh').onclick = loadAdminFeedbacks;
+        $('fbReadAll').onclick = () => {
+            fbSetRead(adminFeedbacks.map(x => x.id));
+            renderAdminFeedbacks();
+        };
 
         // ==================== 智能添加（白话 / 多行 / JSON 都从这里进） ====================
         // 文字送上 Supabase 云函数，由它去调 DeepSeek（API key 只存在服务端，不进客户端）
@@ -1004,7 +1049,7 @@
                         }
                     } catch (e) { problems.push(no + '：' + e.message); return; }
                     plan.push({
-                        label: (it.isTodo ? '添加待办 ' : '添加 ') + it.date + ' ' + it.start + '~' + it.end + ' 「' + it.content + '」',
+                        label: (it.isTodo ? '添加待办 ' + it.date + ' 「' + it.content + '」' : '添加 ' + it.date + ' ' + it.start + '~' + it.end + ' 「' + it.content + '」'),
                         date: it.date,
                         run: function () {
                             if (it.isTodo) {
@@ -1649,13 +1694,51 @@
 
         function initTheme() { if (localStorage.getItem('scheduleTheme') === 'light') document.body.classList.add('light-mode'); }
         function toggleTheme() { document.body.classList.toggle('light-mode'); localStorage.setItem('scheduleTheme', document.body.classList.contains('light-mode') ? 'light' : 'dark'); }
-        function buildHourAxis() { hourAxis.innerHTML = ''; for (let t = 0; t < 1440; t += 10) { const h = Math.floor(t / 60), m = t % 60, top = t * MINUTE_HEIGHT; hourAxis.innerHTML += `<div class="tick-mark ${m === 0 ? 'major' : ''}" style="top:${top}px"></div>`; if (m === 0) hourAxis.innerHTML += `<div class="tick-label" style="top:${top}px">${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}</div>`; } }
-        function updateNowLine() {
-            if (currentSelectDate !== getTodayStr()) { nowLine.style.display = 'none'; return; }
-            const now = new Date(), h = now.getHours(), m = Math.floor(now.getMinutes() / 10) * 10;
-            nowLine.style.top = Math.min(Math.max(h * HOUR_HEIGHT + m * MINUTE_HEIGHT, 0), DAY_HEIGHT - 2) + 'px'; nowLine.style.display = 'block'; refreshTaskColors();
+        // 只显示「有内容的那一段」：前后各留 1 小时，空白时段收起来
+        let visibleStart = 0, visibleEnd = 1440;
+        function computeTimeWindow(list) {
+            const isToday = currentSelectDate === getTodayStr();
+            const now = new Date().getHours() * 60 + new Date().getMinutes();
+            let minS = 1440, maxE = 0;
+            (list || []).forEach(t => {
+                const s = timeToMin(t.start), e = timeToMin(t.end);
+                if (s < minS) minS = s;
+                if (e > maxE) maxE = e;
+            });
+            if (minS > maxE) {
+                // 当天没有日程：显示以「现在」为中心的 4 小时
+                const center = isToday ? now : 9 * 60;
+                minS = center - 30; maxE = center + 210;
+            } else if (isToday && now >= minS - 180 && now <= maxE + 180) {
+                // 现在就在附近，把当前时间线也包进来
+                minS = Math.min(minS, now); maxE = Math.max(maxE, now);
+            }
+            let start = Math.max(0, Math.floor((minS - 60) / 60) * 60);
+            let end = Math.min(1440, Math.ceil((maxE + 60) / 60) * 60);
+            if (end - start < 180) end = Math.min(1440, start + 180);
+            visibleStart = start; visibleEnd = end;
         }
-        function initYearMonthSelect() { for (let y = START_YEAR; y <= END_YEAR; y++) yearSel.innerHTML += `<option value="${y}">${y}年</option>`; for (let m = 1; m <= 12; m++) monthSel.innerHTML += `<option value="${m}">${m}月</option>`; }
+        function applyTimeWindow() {
+            const px = (visibleEnd - visibleStart) * MINUTE_HEIGHT;
+            document.documentElement.style.setProperty('--timeline-height', px + 'px');
+        }
+        function buildHourAxis() {
+            hourAxis.innerHTML = '';
+            for (let t = visibleStart; t <= visibleEnd; t += 10) {
+                const m = t % 60, top = (t - visibleStart) * MINUTE_HEIGHT;
+                hourAxis.innerHTML += `<div class="tick-mark ${m === 0 ? 'major' : ''}" style="top:${top}px"></div>`;
+                if (m === 0 && t < visibleEnd) hourAxis.innerHTML += `<div class="tick-label" style="top:${top}px">${String(Math.floor(t / 60)).padStart(2, '0')}:00</div>`;
+            }
+        }        function updateNowLine() {
+            if (currentSelectDate !== getTodayStr()) { nowLine.style.display = 'none'; return; }
+            const now = new Date();
+            const nowMin = now.getHours() * 60 + now.getMinutes();
+            if (nowMin < visibleStart || nowMin > visibleEnd) { nowLine.style.display = 'none'; return; }
+            const maxTop = (visibleEnd - visibleStart) * MINUTE_HEIGHT - 2;
+            nowLine.style.top = Math.min(Math.max((nowMin - visibleStart) * MINUTE_HEIGHT, 0), maxTop) + 'px';
+            nowLine.style.display = 'block';
+            refreshTaskColors();
+        }        function initYearMonthSelect() { for (let y = START_YEAR; y <= END_YEAR; y++) yearSel.innerHTML += `<option value="${y}">${y}年</option>`; for (let m = 1; m <= 12; m++) monthSel.innerHTML += `<option value="${m}">${m}月</option>`; }
         function scrollToDate(dateStr) { const el = Array.from(dateScroll.children).find(el => el.dataset.date === dateStr); if (el) dateScroll.scrollTo({ left: Math.max(0, el.offsetLeft - (dateScroll.clientWidth - el.offsetWidth) / 2), behavior: 'smooth' }); }
         function createDateList() {
             dateScroll.innerHTML = ''; const today = new Date(), todayStr = formatDateFromDate(today); const weekArr = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -1721,6 +1804,12 @@
             // 更不该把没有日程的日期写成空数组塞进数据里。
             if (list.length) allTaskData[currentSelectDate] = list;
 
+            // 折叠空白时段：只显示有内容的这一段（空日子显示以现在为中心的 4 小时）
+            computeTimeWindow(list);
+            buildHourAxis();
+            applyTimeWindow();
+            updateNowLine();
+
             if (list.length === 0) { taskList.innerHTML = '<div class="empty-tip">今日暂无日程</div>'; updateDateDots(); return; }
 
             const groups = []; let i = 0;
@@ -1738,7 +1827,7 @@
                 const count = group.length, widthPercent = 100 / count;
                 group.forEach((item, idx) => {
                     const s = timeToMin(item.start), e = timeToMin(item.end);
-                    const top = (s / 1440) * DAY_HEIGHT, height = ((e - s) / 1440) * DAY_HEIGHT;
+                    const top = (s - visibleStart) * MINUTE_HEIGHT, height = (e - s) * MINUTE_HEIGHT;
                     let cardWidthPx = count === 1 ? containerWidth - 10 : (containerWidth / count) - (10 / count);
 
                     const div = document.createElement('div');
