@@ -1143,28 +1143,53 @@
                 }
 
                 if (kind === 'delete') {
-                    const date = String(op.date || '');
-                    if (!isValidTargetDate(date)) { problems.push(no + '：日期无效（' + date + '）'); return; }
-                    if (!Array.isArray(allTaskData[date]) || !allTaskData[date].length) { problems.push(no + '：' + date + ' 没有日程'); return; }
-                    const hits = matchTasksOn(date, op.match);
-                    if (hits.length !== 1) {
-                        problems.push(no + '：' + date + ' ' + (hits.length ? '匹配到 ' + hits.length + ' 条，请说得更具体' : '没有找到「' + ((op.match && op.match.content) || '') + '」'));
+                    const from = String(op.date || '');
+                    const to = String(op.dateTo || op.until || op.endDate || from);
+                    const kw = String((op.match && op.match.content) || '').trim();
+                    if (!isValidTargetDate(from)) { problems.push(no + '：日期无效（' + from + '）'); return; }
+                    if (!isValidTargetDate(to)) { problems.push(no + '：结束日期无效（' + to + '）'); return; }
+                    if (!kw) { problems.push(no + '：没说要删掉哪一条'); return; }
+
+                    // 先在日程里找（支持一整段日期）
+                    const hitList = [];
+                    eachDateBetween(from, to, d => {
+                        (allTaskData[d] || []).forEach(t => {
+                            if (t && typeof t.content === 'string' && t.content.includes(kw)) hitList.push({ date: d, t: t });
+                        });
+                    });
+                    if (hitList.length) {
+                        if (from === to && hitList.length > 1) { problems.push(no + '：' + from + ' 匹配到 ' + hitList.length + ' 条，请说得更具体'); return; }
+                        hitList.forEach(h => {
+                            plan.push({
+                                label: '删除 ' + h.date + ' ' + h.t.start + '~' + h.t.end + ' 「' + String(h.t.content).split('\n')[0] + '」',
+                                date: h.date,
+                                run: function () {
+                                    const list = allTaskData[h.date];
+                                    if (!list) return;
+                                    const idx = list.indexOf(h.t);
+                                    if (idx >= 0) list.splice(idx, 1);
+                                    if (!list.length) delete allTaskData[h.date];
+                                }
+                            });
+                        });
                         return;
                     }
-                    const t = hits[0].t;
-                    plan.push({
-                        label: '删除 ' + date + ' ' + t.start + '~' + t.end + ' 「' + t.content + '」',
-                        date: date,
-                        run: function () {
-                            const list = allTaskData[date];
-                            const idx = list.indexOf(t);
-                            if (idx >= 0) list.splice(idx, 1);
-                            if (!list.length) delete allTaskData[date];
-                        }
-                    });
+
+                    // 日程里没有 → 再看是不是待办
+                    const todoHits = matchTodoItems({ content: kw });
+                    if (todoHits.length === 1) {
+                        const h = todoHits[0];
+                        plan.push({
+                            label: '删除待办「' + String(h.t.content).split('\n')[0] + '」',
+                            date: h.t.startDate,
+                            run: function () { delete allTodoData[h.id]; }
+                        });
+                        return;
+                    }
+                    if (todoHits.length > 1) { problems.push(no + '：待办匹配到 ' + todoHits.length + ' 条，请说得更具体'); return; }
+                    problems.push(no + '：' + from + (from === to ? '' : ' ~ ' + to) + ' 没找到「' + kw + '」');
                     return;
                 }
-
                 if (kind === 'append') {
                     const date = String(op.date || '');
                     if (!isValidTargetDate(date)) { problems.push(no + '：日期无效（' + date + '）'); return; }
@@ -1267,13 +1292,45 @@
 
                 if (kind === 'todo_delete') {
                     const hits = matchTodoItems(op.match);
-                    if (hits.length !== 1) { problems.push(no + '：待办' + (hits.length ? '匹配到 ' + hits.length + ' 条' : '没有找到「' + ((op.match && op.match.content) || '') + '」')); return; }
-                    const id = hits[0].id, t = hits[0].t;
-                    plan.push({
-                        label: '删除待办「' + t.content + '」',
-                        date: t.startDate,
-                        run: function () { delete allTodoData[id]; }
-                    });
+                    if (hits.length === 1) {
+                        const id = hits[0].id, t = hits[0].t;
+                        plan.push({
+                            label: '删除待办「' + t.content + '」',
+                            date: t.startDate,
+                            run: function () { delete allTodoData[id]; }
+                        });
+                        return;
+                    }
+                    if (hits.length > 1) { problems.push(no + '：待办匹配到 ' + hits.length + ' 条，请说得更具体'); return; }
+                    // 待办里没有 → 可能模型猜错了，这条其实是日程，按删除日程再找一次（支持日期段）
+                    const from = String(op.date || '');
+                    const to = String(op.dateTo || op.until || op.endDate || from);
+                    const kw = String((op.match && op.match.content) || '').trim();
+                    if (kw && isValidTargetDate(from) && isValidTargetDate(to)) {
+                        const hitList = [];
+                        eachDateBetween(from, to, d => {
+                            (allTaskData[d] || []).forEach(t => {
+                                if (t && typeof t.content === 'string' && t.content.includes(kw)) hitList.push({ date: d, t: t });
+                            });
+                        });
+                        if (hitList.length) {
+                            hitList.forEach(h => {
+                                plan.push({
+                                    label: '删除 ' + h.date + ' ' + h.t.start + '~' + h.t.end + ' 「' + String(h.t.content).split('\n')[0] + '」',
+                                    date: h.date,
+                                    run: function () {
+                                        const list = allTaskData[h.date];
+                                        if (!list) return;
+                                        const idx = list.indexOf(h.t);
+                                        if (idx >= 0) list.splice(idx, 1);
+                                        if (!list.length) delete allTaskData[h.date];
+                                    }
+                                });
+                            });
+                            return;
+                        }
+                    }
+                    problems.push(no + '：没有找到「' + ((op.match && op.match.content) || '') + '」（日程和待办里都找过了）');
                     return;
                 }
 
@@ -1325,7 +1382,7 @@
         }
         function describeOpText(op) {
             const k = String(op.op || '').toLowerCase();
-            if (k === 'delete') return '删除 ' + (op.date || '') + ' 中含「' + ((op.match && op.match.content) || '') + '」的日程';
+            if (k === 'delete') return '删除 ' + (op.date || '') + (op.dateTo && op.dateTo !== op.date ? ' ~ ' + op.dateTo : '') + ' 中含「' + ((op.match && op.match.content) || '') + '」的日程或待办';
             if (k === 'todo_done') return (op.done === false ? '取消完成' : '标记完成') + ' 待办「' + ((op.match && op.match.content) || '') + '」';
             if (k === 'todo_delete') return '删除待办「' + ((op.match && op.match.content) || '') + '」';
             if (k === 'task_to_todo') return '把 ' + (op.date || '') + ' 的「' + ((op.match && op.match.content) || '') + '」转成待办';
@@ -1739,8 +1796,15 @@
             if (today > t.endDate) return t.endDate;
             return today;
         }
-        // 完成状态统一按「今天」算：不管你在翻哪一天，勾的就是今天这一下
-        function isTodoDoneOn(t, viewDate) { if (!t || !t.done || typeof t.done !== 'object') return false; return !!t.done[todoCheckKey(t)]; }
+        // 每一天各自算完成状态：看哪天就显示哪天，不会牵连别的日子
+        function todoDoneKey(t, viewDate) {
+            const d = viewDate || getTodayStr();
+            if (!t || !t.startDate || !t.endDate) return d;
+            if (d < t.startDate) return t.startDate;
+            if (d > t.endDate) return t.endDate;
+            return d;
+        }
+        function isTodoDoneOn(t, viewDate) { if (!t || !t.done || typeof t.done !== 'object') return false; return !!t.done[todoDoneKey(t, viewDate)]; }
         function getTodoBarColor(t, viewDate) {
             if (isTodoDoneOn(t, viewDate)) return '#8e8e93';
             const daysLeft = Math.round((dateStrToDate(t.endDate) - dateStrToDate(viewDate)) / 86400000);
@@ -1788,7 +1852,7 @@
         function closeTodoModal() { todoModal.style.display = 'none'; currentTodoId = null; }
         function toggleTodoDone() {
             const t = allTodoData[currentTodoId]; if (!t) return; if (!t.done || typeof t.done !== 'object') t.done = {};
-            const key = todoCheckKey(t);   // 永远记在「今天」，跟你正在看哪一天无关
+            const key = todoDoneKey(t, currentSelectDate);   // 记在当前查看的那一天
             if (t.done[key]) delete t.done[key]; else t.done[key] = true;
             saveTodoStorage(); refreshTodoModal(); renderTodos(); updateDateDots();
         }
